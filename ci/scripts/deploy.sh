@@ -43,16 +43,27 @@ if [[ "$COMPOSE_TARGET" != "none" ]]; then
   [[ "${MAILPIT:-false}" == "true" ]] && profiles+=(--profile mailpit)
   # One market scheduler for all environments: only where deploy/env/<env>.env enables it
   [[ "${QS_INGEST_SCHEDULER_ENABLED:-false}" == "true" ]] && profiles+=(--profile scheduler)
+  # Generated services run their worker and relay in their own containers unless the
+  # environment embeds them in the API (EMBEDDED_WORKERS=true, DEV on a laptop)
+  [[ "${EMBEDDED_WORKERS:-false}" == "true" ]] || profiles+=(--profile workers)
 
   compose=(docker compose -p "$QS_PROJECT" -f "$COMPOSE_FILE"
            --env-file "$(env_file "$env")" --env-file "$release" "${secrets_args[@]}")
 
   if [[ "$QS_LOCAL" != "1" ]]; then
     log "pulling images for $QS_PROJECT"
-    "${compose[@]}" "${profiles[@]}" pull --quiet
+    # The build host's link to the registry can time out; a pull only fetches what is
+    # missing, so retrying is cheap and safe
+    retry 4 20 "${compose[@]}" "${profiles[@]}" pull --quiet \
+      || die "could not pull the images for $QS_PROJECT"
   fi
 
   "${compose[@]}" config --quiet || die "the compose configuration for $env is invalid"
+
+  # The database first, on its current configuration (a changed setting such as
+  # max_connections restarts it here, before the migrations connect; unchanged, a no-op)
+  "${compose[@]}" up -d --wait --wait-timeout 180 postgres \
+    || die "the database of $QS_PROJECT did not become healthy"
 
   # Each backend service may define a one-off <name>-migrate container in the
   # "migrate" profile; it runs to completion before the new version starts.

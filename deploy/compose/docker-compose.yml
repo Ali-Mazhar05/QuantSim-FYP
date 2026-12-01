@@ -104,6 +104,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD comes from the environment's secrets}
       POSTGRES_DB: postgres
       TIMESCALEDB_TELEMETRY: "off"
+    # The image's tuning picks max_connections from the memory limit when the database is
+    # first created (25 for 1 GB), less than the services' idle pools (5 each) plus
+    # TimescaleDB's workers and a deploy's migrations; set it explicitly instead
+    command: ["postgres", "-c", "max_connections=100"]
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -118,7 +122,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1g
+          memory: 2g
 
   # Creates each service's database and role, and keeps their passwords in step with the
   # secrets. Idempotent; runs before every service's migrations.
@@ -154,6 +158,10 @@ services:
           WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'name') \gexec
         REVOKE ALL ON DATABASE :"name" FROM PUBLIC;
         GRANT CONNECT, TEMPORARY ON DATABASE :"name" TO :"name";
+        -- Service roles reach only their own database: close the built-in ones too
+        -- (only the admin, a superuser, uses them, e.g. for backups)
+        REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
+        REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
         SQL
           echo "database and role ready: $$1"
         }
@@ -237,6 +245,10 @@ services:
       QS_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       QS_SIGNING_KEY: ${PLATFORM_SIGNING_KEY:?PLATFORM_SIGNING_KEY comes from the environment's secrets}
       QS_SIGNING_KEY_ID: ${PLATFORM_SIGNING_KEY_ID:?}
+      # Services that may get service tokens (ADR 09): name=secret pairs, one secret per
+      # calling service in the environment's encrypted secrets
+      # trading always; simulation and risk as soon as their client secrets are in the secrets
+      QS_SERVICE_CLIENT_SECRETS: trading=${TRADING_SERVICE_CLIENT_SECRET:?TRADING_SERVICE_CLIENT_SECRET comes from the environment's secrets}${SIMULATION_SERVICE_CLIENT_SECRET:+,simulation=${SIMULATION_SERVICE_CLIENT_SECRET}}${RISK_SERVICE_CLIENT_SECRET:+,risk=${RISK_SERVICE_CLIENT_SECRET}}
       QS_LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # Accounts: sign-up switch, the site emailed links point to, and outgoing mail
       # (Gmail as alimazhar3005+QuantSim@gmail.com in every environment)
@@ -479,8 +491,18 @@ services:
       QS_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       QS_AUTH_JWKS_URL: http://platform:8000/api/platform/.well-known/jwks.json
       QS_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # DEV: true runs the worker and relay inside the API (EMBEDDED_WORKERS in deploy/env)
+      QS_EMBEDDED_WORKERS: ${EMBEDDED_WORKERS:-false}
       # Parallel NumPy work runs in separate jobs, not threads (keeps memory predictable)
       OMP_NUM_THREADS: "1"
+      # Where calibration and runs read the market, and the service token they send it (ADR 09).
+      # Both stay empty until the simulation client secret exists in the environment's secrets:
+      # the calibration and run routes then answer 503 and the rest of the service stays up.
+      QS_SIMULATION_MARKET_URL: ${SIMULATION_MARKET_URL:-${SIMULATION_SERVICE_CLIENT_SECRET:+http://market:8000}}
+      QS_SERVICE_TOKEN_URL: http://platform:8000/api/platform/service-tokens
+      QS_SERVICE_CLIENT_SECRET: ${SIMULATION_SERVICE_CLIENT_SECRET:-}
+      # A run holds its paths in memory: 20 million prices is about 160 MB, three copies fit the limit
+      QS_MAX_RUN_VALUES: "20000000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -504,10 +526,11 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 1g
 
   simulation-worker:
     <<: *defaults
+    profiles: ["workers"]
     image: ${SIMULATION_IMAGE:?}
     command: ["python", "-m", "qs_simulation", "worker"]
     environment: *simulation-env
@@ -527,10 +550,11 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 1g
 
   simulation-relay:
     <<: *defaults
+    profiles: ["workers"]
     image: ${SIMULATION_IMAGE:?}
     command: ["python", "-m", "qs_simulation", "relay"]
     environment: *simulation-env
@@ -582,8 +606,16 @@ services:
       QS_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       QS_AUTH_JWKS_URL: http://platform:8000/api/platform/.well-known/jwks.json
       QS_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # DEV: true runs the worker and relay inside the API (EMBEDDED_WORKERS in deploy/env)
+      QS_EMBEDDED_WORKERS: ${EMBEDDED_WORKERS:-false}
       # Parallel NumPy work runs in separate jobs, not threads (keeps memory predictable)
       OMP_NUM_THREADS: "1"
+      # Where the TDA job reads correlations (C4), and the service token it sends (ADR 09).
+      # Both stay empty until the risk client secret exists in the environment's secrets:
+      # starting an analysis then answers 503 and the rest of the service stays up.
+      QS_RISK_MARKET_URL: ${RISK_MARKET_URL:-${RISK_SERVICE_CLIENT_SECRET:+http://market:8000}}
+      QS_SERVICE_TOKEN_URL: http://platform:8000/api/platform/service-tokens
+      QS_SERVICE_CLIENT_SECRET: ${RISK_SERVICE_CLIENT_SECRET:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -605,12 +637,14 @@ services:
     cap_drop:
       - ALL
     deploy:
+      # The TDA job (NumPy, SciPy, giotto-ph) holds one window at a time; on DEV the API also runs it
       resources:
         limits:
-          memory: 256M
+          memory: 768M
 
   risk-worker:
     <<: *defaults
+    profiles: ["workers"]
     image: ${RISK_IMAGE:?}
     command: ["python", "-m", "qs_risk", "worker"]
     environment: *risk-env
@@ -630,10 +664,11 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 768M
 
   risk-relay:
     <<: *defaults
+    profiles: ["workers"]
     image: ${RISK_IMAGE:?}
     command: ["python", "-m", "qs_risk", "relay"]
     environment: *risk-env
@@ -685,6 +720,20 @@ services:
       QS_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       QS_AUTH_JWKS_URL: http://platform:8000/api/platform/.well-known/jwks.json
       QS_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # DEV: true runs the worker and relay inside the API (EMBEDDED_WORKERS in deploy/env)
+      QS_EMBEDDED_WORKERS: ${EMBEDDED_WORKERS:-false}
+      # DEV only: runs portfolios over the demo market data bundled in the image
+      # (TRADING_DEMO_ENVIRONMENTS in deploy/env); refused outside local and dev
+      QS_TRADING_DEMO_ENVIRONMENTS: ${TRADING_DEMO_ENVIRONMENTS:-}
+      # Where the worker reads replays and simulation paths from (contract C2): the market
+      # and simulation services of the same stack unless deploy/env points elsewhere.
+      # TRADING_DEMO_FEEDS (local and dev only) mounts the recorded stand-in at /demo-feeds
+      QS_TRADING_DEMO_FEEDS: ${TRADING_DEMO_FEEDS:-false}
+      QS_TRADING_MARKET_URL: ${TRADING_MARKET_URL:-http://market:8000}
+      QS_TRADING_SIMULATION_URL: ${TRADING_SIMULATION_URL:-http://simulation:8000}
+      # Service tokens for calls to other services (ADR 09), from the Platform service
+      QS_SERVICE_TOKEN_URL: http://platform:8000/api/platform/service-tokens
+      QS_SERVICE_CLIENT_SECRET: ${TRADING_SERVICE_CLIENT_SECRET:?TRADING_SERVICE_CLIENT_SECRET comes from the environment's secrets}
       # Parallel NumPy work runs in separate jobs, not threads (keeps memory predictable)
       OMP_NUM_THREADS: "1"
     depends_on:
@@ -714,6 +763,7 @@ services:
 
   trading-worker:
     <<: *defaults
+    profiles: ["workers"]
     image: ${TRADING_IMAGE:?}
     command: ["python", "-m", "qs_trading", "worker"]
     environment: *trading-env
@@ -737,6 +787,7 @@ services:
 
   trading-relay:
     <<: *defaults
+    profiles: ["workers"]
     image: ${TRADING_IMAGE:?}
     command: ["python", "-m", "qs_trading", "relay"]
     environment: *trading-env
