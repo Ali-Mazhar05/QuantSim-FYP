@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from qs_simulation.api_admin import build_admin_routers
 from qs_simulation.api_calibrations import build_calibration_routers
+from qs_simulation.api_limits import build_limit_routers
 from qs_simulation.api_runs import build_run_routers
 from qs_simulation.api_scenarios import build_scenario_routers
 from qs_simulation.composition import Dependencies
@@ -30,6 +31,7 @@ def build_routers(
             can_run=deps.can_calibrate,
         ),
         *build_admin_routers(auth=auth, database=database),
+        *build_limit_routers(auth=auth, max_run_values=max_run_values),
         *build_scenario_routers(auth=auth, database=database),
         *build_run_routers(
             auth=auth,

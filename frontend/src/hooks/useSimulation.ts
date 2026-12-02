@@ -6,6 +6,7 @@ import {
   createRun,
   getCalibration,
   getQuantiles,
+  getRunLimits,
   getRun,
   isFinished,
   listCalibrations,
@@ -111,4 +112,17 @@ export function useStressRun() {
       stressRun(runId, scenario, key),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: simulationKeys.runs() }),
   })
+}
+
+/** What this deployment accepts for a run. Null while loading or if it cannot be read: the page then
+ *  leaves the size check to the service, which refuses what it cannot take. */
+export function useRunLimits() {
+  const signedIn = useDemoStore((s) => s.authenticated)
+  const query = useQuery({
+    queryKey: simulationKeys.limits(),
+    queryFn: ({ signal }) => getRunLimits({ signal }),
+    enabled: signedIn,
+    staleTime: Infinity,
+  })
+  return { limits: query.data ?? null }
 }

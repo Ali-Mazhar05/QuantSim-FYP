@@ -270,7 +270,9 @@ async def test_the_seed_is_drawn_when_it_is_left_out_and_is_reported(run_world: 
     body = run_body(basket)
     del body["seed"]
     first, second = await submit(run_world, body), await submit(run_world, body)
-    assert first["seed"] != second["seed"] and 0 <= first["seed"] < 2**63
+    assert first["seed"] != second["seed"]
+    # below 2^53: a browser reads it exactly, so it can be typed back to repeat the run
+    assert all(0 <= run["seed"] < 2**53 for run in (first, second))
 
 
 async def test_the_same_idempotency_key_returns_the_same_run(run_world: RunWorld) -> None:

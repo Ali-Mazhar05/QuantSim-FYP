@@ -102,6 +102,89 @@ describe('Configure page', () => {
     expect(posted.keys.every((k) => k.length > 8)).toBe(true) // every write carries an Idempotency-Key
   })
 
+  const storedFits = () =>
+    http.get(`${SIMULATION}/calibrations`, () =>
+      HttpResponse.json({
+        items: env.instrument_ids.map((id, i) =>
+          succeeded(`stored-${i}`, id, { window_start: env.start_date, window_end: env.end_date }),
+        ),
+        next_cursor: null,
+      }),
+    )
+
+  it('starts the run with the paths, time steps and seed the user chose', async () => {
+    let posted: unknown = null
+    server.use(
+      storedFits(),
+      http.post(`${SIMULATION}/runs`, async ({ request }) => {
+        posted = await request.json()
+        return HttpResponse.json({ ...runningRun, id: RUNNING_RUN }, { status: 202 })
+      }),
+    )
+    renderAt('/simulation/configure')
+    await screen.findByText('Fitted')
+    const paths = screen.getByTestId('run-paths')
+    await userEvent.clear(paths)
+    await userEvent.type(paths, '5000')
+    await userEvent.click(screen.getByRole('button', { name: '5 years' }))
+    expect(screen.getByTestId('run-steps')).toHaveValue('1260')
+    expect(screen.getByRole('button', { name: '5 years' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.type(screen.getByTestId('run-seed'), '42')
+    expect(screen.getByTestId('run-size')).toHaveTextContent('12,600,000 prices across 2 instruments')
+    expect(screen.getByTestId('run-size')).toHaveTextContent('quantiles are stored')
+    await userEvent.click(screen.getByRole('button', { name: /Run Simulation/ }))
+    await waitFor(() => expect(posted).toMatchObject({ n_paths: 5000, n_steps: 1260, seed: 42 }))
+  })
+
+  it('names what is wrong beside the field and does not let the run start', async () => {
+    renderAt('/simulation/configure')
+    await screen.findByText('Big tech 2020 replay')
+    const paths = screen.getByTestId('run-paths')
+    await userEvent.clear(paths)
+    await userEvent.type(paths, '5')
+    expect(paths).toHaveAttribute('aria-invalid', 'true')
+    expect(paths).toHaveAccessibleDescription(/from 20 to 100,000/)
+    expect(screen.getByRole('button', { name: /Run Simulation/ })).toBeDisabled()
+    await userEvent.clear(paths)
+    await userEvent.type(paths, '100000')
+    expect(await screen.findByTestId('run-too-large')).toHaveTextContent('at most 20,000,000')
+    expect(screen.getByRole('button', { name: /Run Simulation/ })).toBeDisabled()
+  })
+
+  it('repeats a failed request with the same key and gives changed settings a new one', async () => {
+    const keys: string[] = []
+    server.use(
+      storedFits(),
+      http.post(`${SIMULATION}/runs`, ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key') ?? '')
+        return problem(503, 'No price source is configured.', 'urn:quantsim:problem:simulation-unavailable')
+      }),
+    )
+    renderAt('/simulation/configure')
+    await screen.findByText('Fitted')
+    const button = screen.getByRole('button', { name: /Run Simulation/ })
+    await userEvent.click(button)
+    await waitFor(() => expect(keys).toHaveLength(1))
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.click(button)
+    await waitFor(() => expect(keys).toHaveLength(2))
+    expect(keys[1]).toBe(keys[0])
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.type(screen.getByTestId('run-seed'), '9')
+    await userEvent.click(button)
+    await waitFor(() => expect(keys).toHaveLength(3))
+    expect(keys[2]).not.toBe(keys[0])
+  })
+
+  it('still runs when the limits cannot be read, leaving the size to the service', async () => {
+    server.use(http.get(`${SIMULATION}/limits`, () => HttpResponse.json({}, { status: 500 })))
+    renderAt('/simulation/configure')
+    await screen.findByText('Big tech 2020 replay')
+    expect(screen.getByTestId('run-paths')).toHaveValue('1000')
+    expect(screen.getByTestId('run-steps')).toHaveValue('252')
+    expect(screen.getByRole('button', { name: /Run Simulation/ })).toBeEnabled()
+  })
+
   it('reuses a converged fit of the same model and window instead of fitting again', async () => {
     let fitted = 0
     server.use(

@@ -77,6 +77,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/simulation/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Limits */
+        get: operations["read_limits_api_simulation_limits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/simulation/ready": {
         parameters: {
             query?: never;
@@ -606,6 +623,43 @@ export interface components {
              * Format: uuid
              */
             instrument_id: string;
+        };
+        /**
+         * RunLimits
+         * @example {
+         *       "full_storage_max_instruments": 10,
+         *       "full_storage_max_values": 252000,
+         *       "max_instruments": 40,
+         *       "max_paths": 100000,
+         *       "max_run_values": 20000000,
+         *       "max_steps": 2520,
+         *       "min_paths": 20
+         *     }
+         */
+        RunLimits: {
+            /**
+             * Full Storage Max Instruments
+             * @description and there are at most this many
+             */
+            full_storage_max_instruments: number;
+            /**
+             * Full Storage Max Values
+             * @description Every price is stored when paths x steps is at most this per instrument
+             */
+            full_storage_max_values: number;
+            /** Max Instruments */
+            max_instruments: number;
+            /** Max Paths */
+            max_paths: number;
+            /**
+             * Max Run Values
+             * @description Most paths x steps x instruments in one run here
+             */
+            max_run_values: number;
+            /** Max Steps */
+            max_steps: number;
+            /** Min Paths */
+            min_paths: number;
         };
         /**
          * RunOut
@@ -1219,6 +1273,46 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    read_limits_api_simulation_limits_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunLimits"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
