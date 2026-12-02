@@ -12,7 +12,7 @@ Format: **Status** (Proposed, Accepted, Superseded), **Date**, **Owner**, then *
 | 04 | Execution timing | Lane A | Accepted |
 | 05 | Strategy type | Lane A | Accepted |
 | 06 | Prototype UI additions only | Lane B | Proposed |
-| 07 | TDA basket and score | Lane C | not yet written |
+| 07 | TDA basket and score | Lane C | Accepted |
 | 08 | Prices | Lane B | Proposed |
 | 09 | Service tokens | Lane A | Accepted |
-| 10 | Scope cut | Lane C | not yet written |
+| 10 | Scope cut | Lane C | Accepted |

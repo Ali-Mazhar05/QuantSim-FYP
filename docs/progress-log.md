@@ -4,6 +4,11 @@ A dated record of what was delivered, decided and found, newest first. Task ids 
 to [iteration-plan.md](iteration-plan.md). Every entry links to the evidence in the
 repository or in Jenkins.
 
+## 2026-12-01
+
+- K5 and K6 (C-FR-01 to 06) built by Ali (#145, #154) to unblock Lanes A and B; Lane C keeps the rest.
+- **Task 1 (#229):** ADRs 07 and 10, the ADR 06 amendment and the Lane C chapter outline.
+
 ## 2026-11-22
 
 **Delivered (Iteration 2, contract K6, into `develop` by #145)**
