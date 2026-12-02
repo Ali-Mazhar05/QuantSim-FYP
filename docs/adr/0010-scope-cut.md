@@ -1,6 +1,6 @@
 # ADR 10: Scope cut
 
-Status: Accepted. Date: 2026-12-01. Owner: Lane C. Consumers: all lanes (the demo and the report), and Lane B as owner of the frontend's shared files.
+Status: Accepted. Date: 2026-12-02. Owner: Lane C. Consumers: all lanes (the demo and the report), and Lane B as owner of the frontend's shared files.
 
 ## Context
 

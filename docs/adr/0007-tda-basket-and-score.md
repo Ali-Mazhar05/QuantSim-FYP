@@ -1,6 +1,6 @@
 # ADR 07: TDA basket and score
 
-Status: Accepted. Date: 2026-12-01. Owner: Lane C. Consumers: the risk service and the TDA Analysis page (Lane C). No other lane reads the results in Iteration 2.
+Status: Accepted. Date: 2026-12-02. Owner: Lane C. Consumers: the risk service and the TDA Analysis page (Lane C). No other lane reads the results in Iteration 2.
 
 ## Context
 
