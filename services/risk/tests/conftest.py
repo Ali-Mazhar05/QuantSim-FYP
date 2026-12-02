@@ -1,9 +1,15 @@
 import os
 
 import pytest
+from hypothesis import settings as hypothesis_settings
 from pydantic import SecretStr
 
 from qs_risk.settings import RiskSettings
+
+# 200 examples per property (C-NFR-04), derandomised so CI and local runs are the same.
+# Imported under another name: "settings" is the service settings fixture below
+hypothesis_settings.register_profile("qs", max_examples=200, derandomize=True, deadline=None)
+hypothesis_settings.load_profile("qs")
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
