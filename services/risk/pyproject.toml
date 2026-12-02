@@ -60,6 +60,9 @@ filterwarnings = [
   # exchange_calendars and pandas emit these on import; not our code
   "ignore::DeprecationWarning:exchange_calendars.*",
   "ignore::DeprecationWarning:pandas.*",
+  # persim 0.4.1's plotting code has invalid escapes ("\l"), which Python 3.12 reports
+  # while compiling it on the first import; only that message from persim's own files
+  "ignore:invalid escape sequence:SyntaxWarning:.*/site-packages/persim/",
 ]
 
 [tool.coverage.report]
