@@ -47,6 +47,22 @@ def scores(l1: list[float | None], step: int, skipped: list[str | None]) -> list
     two non-skipped earlier windows is also ``"insufficient history"``; this matters only when
     ``step >= 252``, where M is 1.
     """
+    _check(l1, step, skipped)
+    trailing, needed = _trailing(step)
+    return [_score(l1, skipped, i, trailing, needed) for i in range(len(l1))]
+
+
+def score_at(l1: list[float | None], step: int, skipped: list[str | None], i: int) -> Score:
+    """The score of window ``i`` alone, by the rule of :func:`scores`: the same value, without
+    scoring every earlier window again. It reads only windows ``i - M`` to ``i``."""
+    _check(l1, step, skipped)
+    if not 0 <= i < len(l1):
+        raise IndexError(f"window {i} is not in the {len(l1)} windows given")
+    trailing, needed = _trailing(step)
+    return _score(l1, skipped, i, trailing, needed)
+
+
+def _check(l1: list[float | None], step: int, skipped: list[str | None]) -> None:
     if step < 1:
         raise ValueError("step must be at least 1")
     if len(l1) != len(skipped):
@@ -55,26 +71,29 @@ def scores(l1: list[float | None], step: int, skipped: list[str | None]) -> list
         if reason is None and (value is None or not math.isfinite(value)):
             raise ValueError("a window that is not skipped needs a finite L1 norm")
 
+
+def _trailing(step: int) -> tuple[int, int]:
+    """M, the windows in the trailing period, and how many non-skipped ones a score needs."""
     trailing_windows = math.ceil(SESSIONS / step)
-    needed = max(2, min(MIN_TRAILING, trailing_windows))
-    result: list[Score] = []
-    for i, (value, reason) in enumerate(zip(l1, skipped, strict=True)):
-        if reason is not None:
-            result.append(Score(None, reason))
-            continue
-        if i < trailing_windows:
-            result.append(Score(None, INSUFFICIENT_HISTORY))
-            continue
-        earlier = [l1[j] for j in range(i - trailing_windows, i) if skipped[j] is None]
-        if len(earlier) < needed:
-            result.append(Score(None, INSUFFICIENT_HISTORY))
-            continue
-        history = np.array(earlier, dtype=np.float64)
-        sd = float(np.std(history, ddof=1))
-        if sd < SMALLEST_SD:
-            result.append(Score(None, NO_VARIATION))
-            continue
-        assert value is not None  # checked above for every window that is not skipped
-        z = min(Z_LIMIT, max(-Z_LIMIT, (value - float(np.mean(history))) / sd))
-        result.append(Score(100.0 / (1.0 + math.exp(-z)), None))
-    return result
+    return trailing_windows, max(2, min(MIN_TRAILING, trailing_windows))
+
+
+def _score(
+    l1: list[float | None], skipped: list[str | None], i: int, trailing: int, needed: int
+) -> Score:
+    reason = skipped[i]
+    if reason is not None:
+        return Score(None, reason)
+    if i < trailing:
+        return Score(None, INSUFFICIENT_HISTORY)
+    earlier = [l1[j] for j in range(i - trailing, i) if skipped[j] is None]
+    if len(earlier) < needed:
+        return Score(None, INSUFFICIENT_HISTORY)
+    history = np.array(earlier, dtype=np.float64)
+    sd = float(np.std(history, ddof=1))
+    if sd < SMALLEST_SD:
+        return Score(None, NO_VARIATION)
+    value = l1[i]
+    assert value is not None  # checked for every window that is not skipped
+    z = min(Z_LIMIT, max(-Z_LIMIT, (value - float(np.mean(history))) / sd))
+    return Score(100.0 / (1.0 + math.exp(-z)), None)
