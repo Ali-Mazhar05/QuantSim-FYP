@@ -18,3 +18,5 @@ The prototype pages are already approved as the product's look. Iteration 2 wire
 
 - The Replay page can poll the session; a live stream is optional and cut-able.
 - Controls are disabled with a readable explanation for roles that lack the capability.
+
+**Amendment (Lane C), 2026-12-02.** On the TDA Analysis page only, Lane C may add an analysis picker, a window picker, a start form and a threshold slider on stage 4. They let users choose which stored analysis and window to view, start an analysis and explore the Vietoris–Rips threshold. All four use the prototype's existing styles, and the rest of the page layout stays as it is.
