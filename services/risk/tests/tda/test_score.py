@@ -6,7 +6,7 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from qs_risk.domain.tda.score import Score, scores
+from qs_risk.domain.tda.score import Score, score_at, scores
 
 
 def varied(n: int) -> list[float | None]:
@@ -116,3 +116,15 @@ def test_bad_score_inputs_are_refused(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         scores(l1, step, skipped)
+
+
+def test_one_window_scores_the_same_as_the_whole_series() -> None:
+    l1 = varied(80)
+    skipped: list[str | None] = [None] * 80
+    for i in (10, 55, 70):
+        l1[i] = None
+        skipped[i] = "skipped"
+    every = scores(l1, 5, skipped)
+    assert [score_at(l1, 5, skipped, i) for i in range(80)] == every
+    with pytest.raises(IndexError):
+        score_at(l1, 5, skipped, 80)

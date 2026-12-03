@@ -19,3 +19,10 @@ class RiskSettings(ServiceSettings):
     # DEV runs the job worker and outbox relay inside the API process (one container per
     # service); other environments run them in their own containers
     embedded_workers: bool = False
+
+    # Where TDA analyses read their rolling correlations (ADR 07 D2). A file in the market's
+    # response shape wins (tests and offline runs); otherwise the market service at this URL,
+    # for example "http://market:8000". With neither, POST /tda/analyses answers 503 and the
+    # job is not registered.
+    risk_correlation_file: str = ""
+    risk_market_url: str = ""
