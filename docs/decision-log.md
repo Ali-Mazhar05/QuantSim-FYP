@@ -63,6 +63,7 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
 | DL-042 | The read API: ticks, dates, fingerprint, lists, quantiles | Adopted | team |
 | DL-043 | Stress scenarios: what they change and how a stressed run is made | Adopted | team |
 | DL-044 | The live feed is held equal to the synthetic fixture in shape, not in prices | Adopted | team |
+| DL-045 | Paths, time steps and seed are chosen on the Configure page | Adopted | team |
 
 ---
 
@@ -653,3 +654,18 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
 - **Decided:** no. The fixture stays as it is, and a test (`test_fixture_shape`) runs the real pipeline over the fixture's three names and holds the live ticks equal to it in everything except the random prices and the run's identity: field names and order, `seq`, `session`, `ts` (the real NYSE closes after 2020-12-31), symbols and their order, flat bars, zero volume, path index, price scale, fingerprint form.
 - **Why:** other lanes read the fixture's numbers. Lane A copies it into his demo feed and his tests; Lane C's K5 end-to-end test fits its prices. Changing the numbers would change their tests for no gain: what a consumer depends on is the shape, and the fixture says it is illustrative, seeded and not a recorded run. The replay fixture is different: its prices are recorded data, so the live feed equals it exactly.
 - **If changed:** regenerating the fixture from the real generator is additive for Lane A (his copy is a file) but would need Lane C's end-to-end test and Lane A's bundled copy updated in the same change.
+
+### DL-045 Paths, time steps and seed are chosen on the Configure page
+
+- **Asked:** the API accepts any run size within its limits, but the page sent a fixed 1,000 paths of 252
+  steps. Should a user choose?
+- **Decided:** yes. Configure takes paths and time steps (defaults 1,000 and 252, with 1 month, 1 quarter,
+  1 year and 5 year shortcuts) and an optional seed. Bounds and the deployment's cap on values come from a new
+  `GET /api/simulation/limits`, so the page repeats no number the server owns; a run over the cap cannot be
+  started, and a run too large to store in full says so. The idempotency key follows the request: the same
+  settings retried reuse it, changed settings get a new one. Server-drawn seeds are now below 2^53, so a
+  browser shows them exactly and they can be typed back to repeat a run; the results page shows the seed.
+- **Why:** a simulation tool whose size cannot be changed is limiting; a 63-bit seed was silently rounded
+  by JavaScript, so a seed read in the browser did not reproduce its run. Runs stored with a larger seed are
+  still reproduced by the server; the page does not show a seed it cannot show exactly.
+- **Affects:** ADR 06 (a further UI addition), `api_limits.py`, `runs.py`, the Configure and Results pages.

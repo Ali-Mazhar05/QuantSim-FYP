@@ -6,6 +6,7 @@ import {
   baseRun,
   calibrations,
   quantiles,
+  runLimits,
   runningRun,
   runs,
   scenarios,
@@ -17,6 +18,7 @@ const byId = { [BASE_RUN]: baseRun, [STRESSED_RUN]: stressedRun, [RUNNING_RUN]: 
 
 /** The simulation service's default answers, each from a fixture. Tests override per case. */
 export const simulationHandlers = [
+  http.get(`${SIMULATION}/limits`, () => HttpResponse.json(runLimits)),
   http.get(`${SIMULATION}/runs`, () => HttpResponse.json({ items: runs, next_cursor: null })),
   http.get(`${SIMULATION}/runs/:id`, ({ params }) => {
     const run = byId[params.id as keyof typeof byId]
