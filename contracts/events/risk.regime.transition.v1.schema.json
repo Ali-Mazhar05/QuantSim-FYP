@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantsim.local/contracts/events/risk.regime.transition.v1.schema.json",
+  "title": "risk.regime.transition.v1",
+  "description": "A window of a TDA analysis was flagged as a regime transition: its persistence landscape moved further from the window before than the mean plus two standard deviations of the previous 52 such distances (ADR 07 D7). Written in that window's transaction, on topic quantsim.risk.tda_analysis keyed by the analysis id. This is the whole envelope (EventEnvelope.model_dump(mode=\"json\")); aggregate_id equals data.analysis_id.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "occurred_at",
+    "producer",
+    "aggregate_type",
+    "aggregate_id",
+    "correlation_id",
+    "data"
+  ],
+  "properties": {
+    "event_id": { "$ref": "#/$defs/uuid" },
+    "event_type": { "const": "regime.transition" },
+    "event_version": { "const": 1 },
+    "occurred_at": {
+      "description": "When the event was made, in UTC, ISO 8601.",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "producer": { "const": "risk" },
+    "aggregate_type": { "const": "tda_analysis" },
+    "aggregate_id": { "$ref": "#/$defs/uuid" },
+    "correlation_id": { "type": ["string", "null"] },
+    "data": {
+      "type": "object",
+      "required": ["analysis_id", "window_id", "window_end", "landscape_distance", "threshold"],
+      "properties": {
+        "analysis_id": { "$ref": "#/$defs/uuid" },
+        "window_id": { "$ref": "#/$defs/uuid" },
+        "window_end": {
+          "description": "The last session of the flagged window.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "landscape_distance": {
+          "description": "The L2 distance between this window's landscape and the window before's.",
+          "type": "number",
+          "minimum": 0
+        },
+        "threshold": {
+          "description": "Mean plus two sample standard deviations of the previous 52 distances; the distance is above it.",
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    }
+  }
+}
