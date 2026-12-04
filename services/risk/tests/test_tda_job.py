@@ -1,7 +1,7 @@
-"""The TDA job on a real database (C-FR-12, C-FR-13, C-NFR-03, C-NFR-09, C-NFR-11): every stage
-of every window is stored, reruns are identical, a crash resumes where it stopped, versions and
-fingerprints are recorded, completion is announced in the same transaction, and failures end
-with a reason (ADR 07 D10)."""
+"""The TDA job on a real database (C-FR-12, C-FR-13, C-FR-14, C-NFR-03, C-NFR-09, C-NFR-11):
+every stage of every window is stored, reruns are identical, a crash resumes where it stopped,
+versions and fingerprints are recorded, a planted regime change is flagged, completion is
+announced in the same transaction, and failures end with a reason (ADR 07 D10)."""
 
 import importlib.metadata
 import uuid
@@ -146,6 +146,12 @@ async def stored(w: World, analysis_id: uuid.UUID) -> list[tuple[Any, ...]]:
             "SELECT window_end, score, reason FROM topological_risk_score WHERE window_id = :w",
             w=wid,
         )
+        transition = await rows(
+            w,
+            "SELECT p.seq, t.landscape_distance, t.threshold, t.flagged FROM regime_transition t"
+            " JOIN tda_window p ON p.id = t.previous_window_id WHERE t.window_id = :w",
+            w=wid,
+        )
         result.append(
             (
                 tuple(window)[1:],
@@ -154,6 +160,7 @@ async def stored(w: World, analysis_id: uuid.UUID) -> list[tuple[Any, ...]]:
                 [tuple(r) for r in betti],
                 [tuple(r) for r in landscape],
                 [tuple(r) for r in score],
+                [tuple(r) for r in transition],
             )
         )
     return result
@@ -170,7 +177,7 @@ async def test_every_window_stores_every_stage(world: World) -> None:
     assert row.finished_at is not None
     windows = await stored(world, analysis_id)
     assert [w[0][0] for w in windows] == list(range(N_WINDOWS))
-    for seq, (window, distance, pairs, betti, landscape, score) in enumerate(windows):
+    for seq, (window, distance, pairs, betti, landscape, score, _) in enumerate(windows):
         if seq == SKIPPED_AT:
             # only its row and a null score with the reason
             assert window[-1] == SKIPPED
@@ -192,6 +199,20 @@ async def test_every_window_stores_every_stage(world: World) -> None:
     scores = [w[5][0] for w in windows]
     assert all(s[2] in ("insufficient history", SKIPPED) for s in scores[:51])
     assert any(s[1] is not None and 0 <= s[1] <= 100 for s in scores[51:])
+    # a transition for every window whose window before was analysed too (D7); a threshold
+    # once 52 earlier distances exist
+    earlier = 0
+    for seq, window in enumerate(windows):
+        transition = window[6]
+        if seq == 0 or SKIPPED_AT in (seq, seq - 1):
+            assert transition == []
+            continue
+        assert len(transition) == 1
+        previous_seq, distance, threshold, flagged = transition[0]
+        assert previous_seq == seq - 1 and distance >= 0
+        assert (threshold is None) == (earlier < 52)
+        assert flagged == (threshold is not None and distance > threshold)
+        earlier += 1
 
 
 async def test_a_rerun_stores_identical_rows(world: World) -> None:
@@ -258,12 +279,19 @@ async def test_completion_writes_one_tda_completed_event_in_the_same_transaction
 
     events = await rows(
         world,
-        "SELECT event_type, topic, payload, created_at FROM outbox WHERE message_key = :a",
+        "SELECT event_type, topic, payload, created_at FROM outbox WHERE message_key = :a"
+        " AND event_type = 'tda.completed'",
         a=str(analysis_id),
     )
     assert len(events) == 1
     event = events[0]
     assert (event.event_type, event.topic) == ("tda.completed", "quantsim.risk.tda_analysis")
+    flagged = await rows(
+        world,
+        "SELECT count(*) AS n FROM regime_transition t JOIN tda_window w ON w.id = t.window_id"
+        " WHERE w.analysis_id = :a AND t.flagged",
+        a=analysis_id,
+    )
     last = await rows(
         world,
         "SELECT score FROM topological_risk_score WHERE analysis_id = :a"
@@ -274,13 +302,64 @@ async def test_completion_writes_one_tda_completed_event_in_the_same_transaction
         "analysis_id": str(analysis_id),
         "windows": N_WINDOWS,
         "skipped": 1,
-        "flagged": 0,
+        "flagged": flagged[0].n,
         "last_score": last[0].score,
         "qs_quant_version": importlib.metadata.version("qs-quant"),
         "tda_code_version": "1",
     }
     # now() is the transaction's start time: equal times mean one transaction
     assert event.created_at == (await analysis(world, analysis_id)).finished_at
+
+
+async def test_a_planted_regime_change_is_flagged_within_2_windows(
+    world: World, tmp_path: Path
+) -> None:
+    # Fixed matrices: one-factor before window 70, a loop from window 70 on, so every
+    # landscape distance is zero except window 70's
+    path = make_correlation_file(tmp_path / "break.json", N_ASSETS, 120, seed=11, break_at=70)
+    analysis_id, _ = await new_analysis(world)
+
+    await run(world, analysis_id, FileCorrelationSource(path))
+
+    found = await rows(
+        world,
+        "SELECT w.seq, w.id, w.end_date, p.seq AS previous_seq, t.landscape_distance,"
+        " t.threshold, t.flagged FROM regime_transition t"
+        " JOIN tda_window w ON w.id = t.window_id"
+        " JOIN tda_window p ON p.id = t.previous_window_id"
+        " WHERE w.analysis_id = :a ORDER BY w.seq",
+        a=analysis_id,
+    )
+    assert [r.seq for r in found] == list(range(1, 120))
+    assert all(r.previous_seq == r.seq - 1 for r in found)
+    assert [r.seq for r in found if r.flagged] == [70]  # exactly one flag, at the break
+    assert all(r.threshold is None for r in found if r.seq <= 52)  # never in the first 52
+    assert all(r.threshold is not None for r in found if r.seq > 52)
+    assert all(r.landscape_distance == 0.0 for r in found if r.seq != 70)
+    flagged = found[69]
+    assert flagged.seq == 70 and flagged.landscape_distance > 0.0 and flagged.threshold == 0.0
+
+    events = await rows(
+        world,
+        "SELECT topic, payload FROM outbox WHERE message_key = :a"
+        " AND event_type = 'regime.transition'",
+        a=str(analysis_id),
+    )
+    assert len(events) == 1
+    assert events[0].topic == "quantsim.risk.tda_analysis"
+    assert events[0].payload["data"] == {
+        "analysis_id": str(analysis_id),
+        "window_id": str(flagged.id),
+        "window_end": flagged.end_date.isoformat(),
+        "landscape_distance": flagged.landscape_distance,
+        "threshold": flagged.threshold,
+    }
+    completed = await rows(
+        world,
+        "SELECT payload FROM outbox WHERE message_key = :a AND event_type = 'tda.completed'",
+        a=str(analysis_id),
+    )
+    assert completed[0].payload["data"]["flagged"] == 1
 
 
 class Token:
