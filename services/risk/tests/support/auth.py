@@ -21,6 +21,7 @@ from qs_template.revocation import RevocationList
 API = "/api/risk"
 KEY_ID = "test-key-1"
 _PRIVATE = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_FORGED = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
 def _jwks() -> dict[str, Any]:
@@ -29,7 +30,9 @@ def _jwks() -> dict[str, Any]:
     return {"keys": [public]}
 
 
-def make_token(role: Role, *, user_id: uuid.UUID | None = None) -> str:
+def make_token(role: Role, *, user_id: uuid.UUID | None = None, forged: bool = False) -> str:
+    """A platform-shaped token for ``role``; ``forged`` signs it with a key the service does not
+    trust."""
     now = int(time.time())
     claims = {
         "sub": str(user_id or uuid.uuid4()),
@@ -41,7 +44,8 @@ def make_token(role: Role, *, user_id: uuid.UUID | None = None) -> str:
         "iss": "quantsim-platform",
         "aud": "quantsim",
     }
-    return jwt.encode(claims, _PRIVATE, algorithm="RS256", headers={"kid": KEY_ID})
+    key = _FORGED if forged else _PRIVATE
+    return jwt.encode(claims, key, algorithm="RS256", headers={"kid": KEY_ID})
 
 
 def bearer(token: str) -> dict[str, str]:
