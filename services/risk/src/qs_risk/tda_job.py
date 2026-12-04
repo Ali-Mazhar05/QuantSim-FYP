@@ -2,10 +2,12 @@
 pipeline on each window and store it.
 
 Each window is written in one transaction: the window row and, unless it is skipped, its distance
-matrix, persistence pairs, Betti curves, landscape and score. A skipped window writes only its row
-and a score of null with the skipped reason. So a crashed job resumes at the first window not yet
-stored, and a reader never sees half a window. The end of the analysis and its ``tda.completed``
-event are one transaction too.
+matrix, persistence pairs, Betti curves, landscape and score, and its regime transition when the
+window before it was analysed too (D7), with a ``regime.transition`` event when it is flagged. A
+skipped window writes only its row and a score of null with the skipped reason. So a crashed job
+resumes at the first window not yet stored, reading the stored landscapes back, and a reader never
+sees half a window. The end of the analysis and its ``tda.completed`` event are one transaction
+too.
 
 Failures (ADR 07 D10): a request the market refuses for good fails the analysis with the market's
 detail and is not retried. Anything else is raised, so K1 runs the job again; on the last attempt
@@ -19,15 +21,17 @@ from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 from sqlalchemy import func, insert, select, update
 
 from qs_risk.analyses import fail_analysis
 from qs_risk.domain.tda import GRID, TDA_CODE_VERSION
 from qs_risk.domain.tda.betti import betti_curve
 from qs_risk.domain.tda.distance import clean_window, correlation_distance
-from qs_risk.domain.tda.landscape import landscapes, norms
+from qs_risk.domain.tda.landscape import landscape_distance, landscapes, norms
 from qs_risk.domain.tda.persistence import rips_diagrams
 from qs_risk.domain.tda.score import Score, score_at
+from qs_risk.domain.tda.transition import LOOKBACK, Transition, transitions
 from qs_risk.models import (
     betti_sequence,
     distance_matrix,
@@ -55,6 +59,7 @@ log = get_logger(__name__)
 
 KIND = "tda.analysis"
 COMPLETED = "tda.completed"
+REGIME = "regime.transition"
 FINISHED = ("succeeded", "failed")
 # Errors from reaching the market: transient, retried by K1
 MARKET_ERRORS = (ServiceError, OSError, TimeoutError, CorrelationChanged)
@@ -66,16 +71,41 @@ def qs_quant_version() -> str:
 
 
 class _History:
-    """The L1 norms and skipped reasons of the windows stored so far, for the scores."""
+    """What the windows stored so far mean for the next one: their L1 norms and skipped reasons
+    for the score (D6), and their landscape distances and the last landscape for the
+    transition (D7)."""
 
     def __init__(self) -> None:
         self.l1: list[float | None] = []
         self.skipped: list[str | None] = []
+        self.distances: list[float | None] = []
+        self.previous: tuple[uuid.UUID, NDArray[np.float64]] | None = None
 
     def score(self, l1: float | None, skipped: str | None, step: int) -> Score:
         self.l1.append(l1)
         self.skipped.append(skipped)
         return score_at(self.l1, step, self.skipped, len(self.l1) - 1)
+
+    def transition(
+        self, window_id: uuid.UUID, levels: NDArray[np.float64] | None
+    ) -> tuple[uuid.UUID, Transition] | None:
+        """The window's distance from the window before and its flag, with the window before's
+        id; ``None`` when either window was skipped (``levels`` is ``None`` for a skipped
+        window). The threshold uses the last ``LOOKBACK`` distances, exactly as
+        :func:`transitions` does over the whole series."""
+        previous = self.previous
+        self.previous = None if levels is None else (window_id, levels)
+        distance = (
+            None
+            if previous is None or levels is None
+            else landscape_distance(previous[1], levels, GRID)
+        )
+        earlier = [d for d in self.distances if d is not None][-LOOKBACK:]
+        self.distances.append(distance)
+        if previous is None or distance is None:
+            return None
+        found = transitions([*earlier, distance])[-1]
+        return None if found is None else (previous[0], found)
 
 
 def make_handler(database: Database, source: CorrelationSource, max_attempts: int) -> Handler:
@@ -155,7 +185,13 @@ async def _analyse(
         )
         stored = (
             await session.execute(
-                select(tda_window.c.seq, tda_window.c.skipped_reason, persistence_landscape.c.l1)
+                select(
+                    tda_window.c.seq,
+                    tda_window.c.id,
+                    tda_window.c.skipped_reason,
+                    persistence_landscape.c.l1,
+                    persistence_landscape.c.levels,
+                )
                 .select_from(
                     tda_window.outerjoin(
                         persistence_landscape,
@@ -167,11 +203,14 @@ async def _analyse(
             )
         ).all()
 
-    # Resume: the windows already stored, with the L1 norms the later scores need
+    # Resume: the windows already stored, with the L1 norms the later scores need and the
+    # landscapes the later transitions need, read back
     history = _History()
     for row in stored:
         history.l1.append(row.l1)
         history.skipped.append(row.skipped_reason)
+        levels = None if row.levels is None else np.asarray(row.levels, dtype=np.float64)
+        history.transition(row.id, levels)
     done = len(stored)
     if [row.seq for row in stored] != list(range(done)):
         raise RuntimeError(f"analysis {analysis_id} has stored windows out of sequence")
@@ -263,6 +302,7 @@ async def _store_window(
 
     artifacts: list[tuple[Any, list[dict[str, Any]]]] = []
     l1: float | None = None
+    levels: NDArray[np.float64] | None = None
     if clean.skipped_reason is None:
         distance = correlation_distance(clean.rho)
         diagrams = rips_diagrams(distance)
@@ -300,6 +340,7 @@ async def _store_window(
             ),
         ]
     score = history.score(l1, clean.skipped_reason, step)
+    transition = history.transition(window_id, levels)
 
     async with database.transaction() as session:
         await session.execute(insert(tda_window).values(window_row))
@@ -315,6 +356,34 @@ async def _store_window(
                 reason=score.reason,
             )
         )
+        if transition is not None:
+            previous_id, found = transition
+            await session.execute(
+                insert(regime_transition).values(
+                    window_id=window_id,
+                    previous_window_id=previous_id,
+                    landscape_distance=found.distance,
+                    threshold=found.threshold,
+                    flagged=found.flagged,
+                )
+            )
+            if found.flagged:
+                await add_event(
+                    session,
+                    EventEnvelope(
+                        event_type=REGIME,
+                        producer="risk",
+                        aggregate_type="tda_analysis",
+                        aggregate_id=str(analysis_id),
+                        data={
+                            "analysis_id": str(analysis_id),
+                            "window_id": str(window_id),
+                            "window_end": window.end.isoformat(),
+                            "landscape_distance": found.distance,
+                            "threshold": found.threshold,
+                        },
+                    ),
+                )
         await session.execute(
             update(tda_analysis)
             .where(tda_analysis.c.id == analysis_id)
@@ -322,4 +391,4 @@ async def _store_window(
         )
 
 
-__all__ = ["COMPLETED", "KIND", "TDA_CODE_VERSION", "make_handler", "qs_quant_version"]
+__all__ = ["COMPLETED", "KIND", "REGIME", "TDA_CODE_VERSION", "make_handler", "qs_quant_version"]

@@ -96,7 +96,12 @@ async def test_the_analysis_shows_its_progress_parameters_versions_and_counts(re
     )
     assert found["symbols"] == [f"S{i:02d}" for i in range(1, N_ASSETS + 1)]
     assert found["tda_code_version"] == "1" and found["qs_quant_version"]
-    assert found["counts"] == {"windows": N_WINDOWS, "skipped": 1, "flagged": 0}
+    flagged = await reads.rows(
+        "SELECT count(*) AS n FROM regime_transition t JOIN tda_window w ON w.id = t.window_id"
+        " WHERE w.analysis_id = :a AND t.flagged",
+        a=reads.analysis_id,
+    )
+    assert found["counts"] == {"windows": N_WINDOWS, "skipped": 1, "flagged": flagged[0].n}
     assert found["finished_at"] is not None
 
 
@@ -172,7 +177,26 @@ async def test_scores_and_transitions_are_in_time_order(reads: Reads) -> None:
     assert all(
         (s["score"] is None) != (s["reason"] is None) for s in scores
     )  # a score or a reason, never both
-    assert await reads.ok(f"{reads.base}/transitions") == []  # written from task 8 on
+
+    transitions = await reads.ok(f"{reads.base}/transitions")
+    stored = await reads.rows(
+        "SELECT t.window_id, w.end_date, t.landscape_distance, t.threshold, t.flagged"
+        " FROM regime_transition t JOIN tda_window w ON w.id = t.window_id"
+        " WHERE w.analysis_id = :a ORDER BY w.end_date",
+        a=reads.analysis_id,
+    )
+    assert transitions == [
+        {
+            "window_id": str(r.window_id),
+            "window_end": r.end_date.isoformat(),
+            "landscape_distance": r.landscape_distance,
+            "threshold": r.threshold,
+            "flagged": r.flagged,
+        }
+        for r in stored
+    ]
+    # every window but the first, the skipped one and the one after it
+    assert len(transitions) == N_WINDOWS - 3
 
 
 async def test_unknown_analyses_and_windows_are_404(reads: Reads) -> None:
