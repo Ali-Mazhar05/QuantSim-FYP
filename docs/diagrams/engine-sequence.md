@@ -1,6 +1,7 @@
 # Engine sequence: from submit to projections
 
-One backtest run in the trading service, drawn from the code on `develop` at `2913c4b`. A quant
+One backtest run in the trading service, drawn from the code on `develop` at `2913c4b` and
+checked against `4ad53db` (after A20) on 6 Dec 2026. A quant
 submits a run; a worker claims the job and runs the engine over the portfolio's market
 environment one session at a time. Each session's events, projections, state and outbox rows
 commit in one transaction. The relay then publishes the events.
@@ -12,6 +13,8 @@ Sources:
 - `services/trading/src/qs_trading/engine/runner.py`: activation, ticks, resume and the loop.
 - `services/trading/src/qs_trading/engine/core.py`: the pure session step.
 - `services/trading/src/qs_trading/engine/store.py`: one transaction per session.
+- `services/trading/src/qs_trading/pacing.py` and `adapters/http_session_clock.py`: the wait
+  for a replay session's clock in a paced run (A20).
 - `libs/qs_template/src/qs_template/jobs.py`: claim, heartbeat, complete and fail.
 - `libs/qs_template/src/qs_template/messaging.py`: the outbox relay.
 
@@ -52,6 +55,11 @@ sequenceDiagram
     Note over R: replay sessions up to last_seq in memory, writing nothing,<br/>the recomputed hash must equal last_hash (resume, A-FR-13)
 
     loop each remaining session
+        opt a paced run (submitted with replay_session_id, A20)
+            R->>ENV: GET /api/market/replay-sessions/{id} (K3), polled until the clock<br/>stands at this session or later
+            R->>W: progress while waiting (every 10 s)
+            Note over R,ENV: a clock on another environment, or one that does not move<br/>for an hour, stops the run (permanent error)
+        end
         R->>ENV: fingerprint()
         Note over R,ENV: a changed fingerprint stops the run (FingerprintChanged)
         Note over R: pure step: RUN_STARTED (first session), TICK, fills of open orders,<br/>strategy on history up to t, ORDER_PLACED or ORDER_REJECTED,<br/>VALUED, RUN_COMPLETED (last session)
@@ -100,3 +108,10 @@ sequenceDiagram
   redelivery cannot create a second event.
 - **Rebuild.** `rebuild` folds the whole log with the same `fold` the store uses, so live and
   rebuilt projections cannot drift apart (A-FR-11).
+- **Pacing.** A paced run waits before a session, never inside one, so a session's transaction is
+  unchanged and the paced log hashes equal the unpaced ones (A20, I2-49).
+- **Ensembles.** An `engine.ensemble` job (A20, I2-48) runs the same pure engine over paths 0 to
+  K-1 of a simulation run in memory. It writes no `trade_event` rows and no outbox events; each
+  path's outcome goes to `ensemble_path` in its own transaction, then the summary to `ensemble`.
+- **Tracing.** Where `QS_OTEL_ENDPOINT` is set, the submit's server span, the worker's job span
+  and each K3 call above share one trace (A20, I2-68).

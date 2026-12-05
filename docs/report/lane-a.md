@@ -1,11 +1,11 @@
 # Lane A: Trading Engine and Platform
 
 Chapter, Iteration 2 (window 16 Nov to 23 Dec 2026). State of the code: `develop` at
-`b716842` (after #221), 25 Nov 2026: the trading worker reads Lane B's real market and
-simulation feeds with live checks on both, and both lanes' spines pass on a real replay on
-TEST (build 39). `v0.1.7` is on DEV and TEST and `v0.1.6` on ACC and PROD. Every Lane A
-requirement is implemented except one part held for the release date: A-FR-22's `v0.2.0`
-promotion to `main` (23 Dec), marked **partial**. The run metrics'
+`4ad53db` (after #267), 6 Dec 2026, with the A20 stretch work (section 4.4): the trading
+worker reads Lane B's real market and simulation feeds with live checks on both, and both
+lanes' spines pass on a real replay on TEST (builds 39, 41 and 42). `v0.1.6` is on ACC and
+PROD. Every Lane A requirement is implemented except one part held for the release date:
+A-FR-22's `v0.2.0` promotion to `main` (23 Dec), marked **partial**. The run metrics'
 risk ratios use the K6 metrics library (`qs_quant.metrics`) since 22 Nov.
 
 Lane A owns module M3, the event-sourced trading engine, from `trading_db` to the trading
@@ -314,18 +314,18 @@ and tracing (I2-68). None of it is a Lane A requirement, so it is not counted in
 
 ### 5.1 Counts per level
 
-Test functions in `services/trading/tests/` after #165 (parametrised tests run as several
+Test functions in `services/trading/tests/` on `develop` at `4ad53db`, after A20 (parametrised tests run as several
 cases, so Jenkins reports more cases than functions):
 
 | Level | Folder | Files | Test functions | What it covers |
 |---|---|---|---|---|
-| Unit and fixture | `unit/` | 26 | 255 | Money, accounting, costs, slippage, execution rules, strategies, history view, hashing, verification, engine core and runner, projections, file and HTTP adapters, the DEV stand-in feed and its J2 parity, K6 run metrics, service tokens, deploy configuration, CLI, performance in memory |
+| Unit and fixture | `unit/` | 28 | 328 | Money, accounting, costs, slippage, execution rules, strategies, history view, hashing, verification, engine core and runner, projections, file and HTTP adapters, the DEV stand-in feed and its J2 parity, K6 run metrics, service tokens, deploy configuration, CLI, performance in memory, the ensemble distribution and paced runs (A20) |
 | Property (Hypothesis) | `property/` | 3 | 11 | Books balance after every fill, cash never negative, costs add up, slippage never favourable, limit respected, momentum cap, determinism per kind |
 | Contract | `contract/` | 3 | 41 | The tick contract (C1) and its fixtures (C3); the HTTP adapters against recorded feeds, including J2 parity with the file adapter |
 | Database (TimescaleDB) | `db/` | 8 | 55 | Guard trigger, revoked privileges, CHECKs, migration up/down/up, schema equals models, database isolation per service role, persisted run, crash-resume, rebuild, job failures, `instrument_ref`, A-NFR-01 |
-| API | `api/` | 14 | 65 | Role matrix per route, idempotent submit, one active run, paging, projections, rebuild, ops metrics, commit before response, Schemathesis contract (42 generated cases); `*_db.py` files on a real database |
-| Service and export | `test_service.py`, `test_openapi_export.py`, `test_dependency_scope.py` | 3 | 6 | Health, embedded worker and relay, the committed OpenAPI export, dependency scope |
-| **Total** | | **57** | **433** | |
+| API | `api/` | 16 | 74 | Role matrix per route, idempotent submit, one active run, paging, projections, rebuild, ops metrics, commit before response, ensembles, paced submit, Schemathesis contract (42 generated cases); `*_db.py` files on a real database |
+| Service and export | `test_service.py`, `test_openapi_export.py`, `test_dependency_scope.py`, `test_erd.py` | 4 | 8 | Health, embedded worker and relay, the committed OpenAPI export, dependency scope, the committed ERD |
+| **Total** | | **62** | **517** | |
 
 Line coverage of `qs_trading` in Jenkins, database tests included, is **95%** (3,608
 statements, 167 not run; build PR-139). Without the database tests it is 91%; the code that
