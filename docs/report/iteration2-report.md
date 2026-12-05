@@ -36,10 +36,10 @@ The totals of the three traceability tables, each lane in its own chapter's lege
 | B-FR | `lane-b.md` 4.1 | 19 | 2 | 0 | 21 |
 | B-NFR | `lane-b.md` 4.2 | 10 | 5 | 1 | 16 |
 | C-FR | `lane-c.md` 7.1 | 17 | 5 | 0 | 22 |
-| C-NFR | `lane-c.md` 7.2 | 14 | 1 | 0 | 15 |
+| C-NFR | `lane-c.md` 7.2 | 15 | 0 | 0 | 15 |
 | **All functional** | | **57** | **8** | **0** | **65** |
-| **All non-functional** | | **41** | **6** | **1** | **48** |
-| **All** | | **98** | **14** | **1** | **113** |
+| **All non-functional** | | **42** | **5** | **1** | **48** |
+| **All** | | **99** | **13** | **1** | **113** |
 
 What is still partial or not proved, by lane:
 
@@ -53,7 +53,6 @@ What is still partial or not proved, by lane:
   - C-FR-18, 19 and 20: TEST evidence from Ali.
   - C-FR-21: the host line.
   - C-FR-22: this report's gaps.
-  - C-NFR-15: the page screenshot.
 
 ## 2. Entity-relationship diagrams
 
@@ -108,7 +107,7 @@ One row per ADR in `docs/adr/`. Status and date are from each record's own heade
 | 04 Execution timing | Daily bars; market orders fill at the next session's open with adverse slippage; limit orders rest from `t + 1` and expire | Lane A | Accepted, 2026-11-20 | `docs/adr/0004-execution-timing.md` |
 | 05 Strategy type | A `kind` plus typed `params`; four built-in kinds; a strategy is locked once a portfolio has run it | Lane A | Accepted, 2026-11-20 | `docs/adr/0005-strategy-type.md` |
 | 06 Prototype UI additions only | The approved prototype layout stays; pages change only by named additions. Amended for the TDA page's four additions (Lane C, 2026-12-02) | Lane B | Accepted, 2026-11-17 | `docs/adr/0006-prototype-ui-additions-only.md` |
-| 07 TDA basket and score | Basket 8 to 40; chunked C4 calls; the distance, Rips persistence, grid, landscapes, score, transitions, roles, versions and failures of the TDA pipeline (D1 to D10) | Lane C | Accepted, 2026-12-02 | `docs/adr/0007-tda-basket-and-score.md` |
+| 07 TDA basket and score | Basket 8 to 40; chunked C4 calls; the distance, Rips persistence, grid, landscapes, score, transitions, roles, versions and failures of the TDA pipeline (D1 to D10) | Lane C | Accepted, 2026-12-02; amended 2026-12-05 (D6, D10) | `docs/adr/0007-tda-basket-and-score.md` |
 | 08 Prices | Ticks use split- and dividend-adjusted prices; an xxh3 source fingerprint over the served values changes with a revision or a restatement | Lane B | Accepted, 2026-11-17 | `docs/adr/0008-prices.md` |
 | 09 Service tokens | Workers call through K3 with short-lived platform client-credential tokens; the DEV static token works in local and dev only | Lane A | Accepted, 2026-11-20 | `docs/adr/0009-service-tokens.md` |
 | 10 Scope cut | News ingestion and dashboard projections move to Iteration 3; six pages stay on mock data | Lane C | Accepted, 2026-12-02 | `docs/adr/0010-scope-cut.md` |
@@ -167,7 +166,7 @@ The figures are as each chapter states them, with its own date and build.
 | B | Frontend (22 Nov) | 21 test files, 194 tests | `lane-b.md` 5 |
 | B | Migrations | market 0001 to 0005 and simulation 0001 to 0003 up, down and up | `lane-b.md` 5 |
 | B | Generators | 100% branch coverage | `lane-b.md` 5 |
-| C | Risk service | 194 cases: 193 passed, 1 skipped (the C22 expected report); `qs_risk/domain` coverage 100% | `lane-c.md` 8 |
+| C | Risk service | 197 cases: 196 passed, 1 skipped (the C22 expected report); `qs_risk/domain` coverage 100% | `lane-c.md` 8 |
 | C | qs_quant (K5, K6) | 113 passed; coverage 98.33% | `lane-c.md` 8 |
 | C | Frontend (4 Dec, #250) | 23 files, 224 tests | `lane-c.md` 8 |
 | C | DEV gates | The risk live check (builds 148 to 154) and the TDA page step (builds 150 to 154) passed on every deploy | `lane-c.md` 6 |
@@ -192,7 +191,7 @@ Each lane chapter's disclosure section, merged:
 
 - **Lane A (Ali):** <needs: Ali's disclosure; `lane-a.md` section 8 says "To be completed by Ali">
 - **Lane B (Afnan):** <needs: Afnan's disclosure; `lane-b.md` has no disclosure section yet>
-- **Lane C (Hamza):** <needs: Hamza's disclosure, `lane-c.md` section 15>
+- **Lane C (Hamza):** Claude Code, Anthropic's coding assistant, as an assistant on Hamza's own plan and specification (the Lane C handoff pack). It assisted with the code and the tests the task prompts named, ran the check scripts, reviewed the commit messages and pull-request descriptions, drafted the chapter and this assembly from the evidence, and made the review's fixes (#262). It never saw a password or secret and never merged without Hamza's approval. Its output was checked by the local checks, Jenkins, the DEV gate, the maths tests and the validation study. The full text is `lane-c.md` section 15.
 
 ## 8. Contribution record (Tables 12 and 25)
 
@@ -204,13 +203,13 @@ counts PRs merged from 16 Nov 2026.
 |---|---|---|---|---|---|---|
 | Ali | A | 181 | #1 (7 Oct) to #227 (26 Nov) | 132 (85, 26, 21) | Trading engine and pages, platform kit (K1 to K3), CI and delivery, K5 and K6 | `lane-a.md` 7, `lane-c.md` 14 |
 | Afnan | B | 40 | #55 (14 Oct) to #237 (3 Dec) | 27 (24, 1, 2) | Replay, simulation service, frontend kit and simulation pages | `lane-b.md` (no table yet) |
-| Hamza | C | 29 | #228 (1 Dec) to #257 (5 Dec) | 29 (14, 14, 1) | ADRs 07 and 10, risk service, TDA maths, TDA page, studies, C22 | `lane-c.md` 14 |
+| Hamza | C | 32 | #228 (1 Dec) to #262 (5 Dec) | 32 (16, 15, 1) | ADRs 07 and 10, risk service, TDA maths, TDA page, studies, C22 | `lane-c.md` 14 |
 
 Every member has merged pull requests in their own area (release criterion 10):
 
 - Ali: Lane A's rows in `lane-a.md` section 7.
 - Afnan: #78, #177, #179 to #181 and #186 to #189 in replay, the simulation service and its pages.
-- Hamza: #229 to #257 in Lane C's files.
+- Hamza: #229 to #262 in Lane C's files.
 
 <needs: Afnan's member rows for Tables 12 and 25, which `lane-b.md` does not have yet>
 
@@ -233,5 +232,4 @@ Every `<needs: ...>` in this report, in one list. The no-placeholder check (`gre
 5. A review of `docs/diagrams/job-states.md` against the code (Ali).
 6. Ali's GenAI and tool disclosure.
 7. Afnan's GenAI and tool disclosure.
-8. Hamza's GenAI and tool disclosure.
-9. Afnan's member rows for Tables 12 and 25.
+8. Afnan's member rows for Tables 12 and 25.
