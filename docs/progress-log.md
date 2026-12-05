@@ -4,7 +4,15 @@ A dated record of what was delivered, decided and found, newest first. Task ids 
 to [iteration-plan.md](iteration-plan.md). Every entry links to the evidence in the
 repository or in Jenkins.
 
-## 2026-12-01
+## 2026-12-05
+
+- **A20 ensemble backtest (I2-48):** a simulation portfolio's spec runs over the first K
+  paths (1 to 100) of its run as an `engine.ensemble` job; each path is stored as it
+  finishes, so a retried job resumes. Served with P(loss), mean, median, VaR and CVaR at
+  95 % (K6, from 20 paths) and a histogram of terminal returns; a `distribution_hash`
+  shows that the same seed gives the same distribution. New tables `ensemble` and
+  `ensemble_path` (migration 0004); panel on Trade Replay for simulation portfolios.
+
 
 - K5 and K6 (C-FR-01 to 06) built by Ali (#145, #154) to unblock Lanes A and B; Lane C keeps the rest.
 - **Task 1 (#229):** ADRs 07 and 10, the ADR 06 amendment and the Lane C chapter outline.

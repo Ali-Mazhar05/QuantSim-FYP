@@ -23,10 +23,16 @@ __all__ = [
     "ChainReportOut",
     "CostModelOut",
     "DemoEnvironmentOut",
+    "EnsembleAccepted",
+    "EnsembleCreate",
+    "EnsembleOut",
+    "EnsemblePathOut",
+    "EnsembleSummaryOut",
     "EventOut",
     "EventPage",
     "FillOut",
     "FillPage",
+    "HistogramBinOut",
     "HoldingChangeOut",
     "HoldingHistoryPage",
     "HoldingsOut",
@@ -51,6 +57,7 @@ __all__ = [
     "forbidden",
     "log_broken",
     "money_text",
+    "not_a_simulation",
     "not_found",
     "run_in_progress",
     "validation_problem",
@@ -372,6 +379,72 @@ class MetricsOut(BaseModel):
     pending: list[str] = Field(description="The metrics not computed yet")
 
 
+class EnsembleCreate(_Body):
+    paths: int = Field(
+        ge=1,
+        le=100,
+        description="Run the portfolio's spec over paths 0 .. paths-1 of its simulation run",
+    )
+
+
+class EnsembleAccepted(BaseModel):
+    ensemble_id: uuid.UUID
+    job_id: uuid.UUID
+    portfolio_id: uuid.UUID
+    status: JobStatus
+    created: bool = Field(description="False when this ensemble had been asked for already")
+
+
+class EnsemblePathOut(BaseModel):
+    path_index: int
+    source_fingerprint: str
+    sessions: int
+    final_value: Money
+    total_return: str = Field(description="Decimal string: final value / initial capital - 1")
+    final_hash: str = Field(description="The hash the path's trade log ends on")
+
+
+class HistogramBinOut(BaseModel):
+    lower: str = Field(description="Decimal string, total return")
+    upper: str = Field(description="Decimal string; the last bin includes it")
+    count: int
+
+
+class EnsembleSummaryOut(BaseModel):
+    """An ensemble backtest: the portfolio's spec over the first ``paths`` paths of its
+    simulation run. The statistics are null until the job has run every path; VaR and
+    CVaR (95 %, historical, a positive number is a loss) stay null below 20 paths."""
+
+    id: uuid.UUID
+    portfolio_id: uuid.UUID
+    job_id: uuid.UUID
+    simulation_run_id: uuid.UUID
+    paths: int
+    initial_capital: Money
+    owner_id: uuid.UUID
+    status: JobStatus
+    progress: float = Field(ge=0, le=1, description="Paths done / paths")
+    error: str | None
+    created_at: datetime
+    completed_at: datetime | None
+    mean_return: Ratio
+    median_return: Ratio
+    min_return: Ratio
+    max_return: Ratio
+    p_loss: Ratio = Field(description="Share of paths ending below the initial capital")
+    var_95: Ratio
+    cvar_95: Ratio
+    distribution_hash: str | None = Field(
+        description="sha256 over every path's fingerprint, final hash and value; equal "
+        "hashes mean equal distributions"
+    )
+
+
+class EnsembleOut(EnsembleSummaryOut):
+    outcomes: list[EnsemblePathOut] = Field(description="One per stored path, by path index")
+    histogram: list[HistogramBinOut] = Field(description="Terminal returns, equal-width bins")
+
+
 class JobQueueOut(BaseModel):
     """Depth of the job queue for one job kind, by status (A-NFR-14)."""
 
@@ -460,6 +533,20 @@ def run_in_progress(job_id: uuid.UUID) -> ServiceError:
         f"Run {job_id} of this portfolio is still queued or running; wait for it to finish.",
         type_=RUN_IN_PROGRESS,
         extra={"job_id": str(job_id)},
+    )
+
+
+NOT_A_SIMULATION = "urn:quantsim:problem:not-a-simulation"
+
+
+def not_a_simulation() -> ServiceError:
+    """A 409 for an ensemble of a portfolio that runs on a replay."""
+    return ServiceError(
+        409,
+        "Not a simulation portfolio",
+        "An ensemble runs a portfolio over the paths of its simulation run; this portfolio "
+        "runs on a historical replay.",
+        type_=NOT_A_SIMULATION,
     )
 
 

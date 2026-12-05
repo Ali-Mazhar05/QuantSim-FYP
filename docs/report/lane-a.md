@@ -299,6 +299,15 @@ Still partial: only A-FR-22's second half, the `v0.2.0` promotion to `main`, whi
 Iteration 2 release itself and is held for 23 Dec. Everything it needs is in place and has
 released `v0.1.2` to `v0.1.6` the same way.
 
+### 4.4 Stretch work (A20)
+
+A20 was planned as stretch: an ensemble backtest (plan item I2-48), paced trading (I2-49)
+and tracing (I2-68). None of it is a Lane A requirement, so it is not counted in 4.3.
+
+| Item | What it does | Status | Proved by |
+|---|---|---|---|
+| Ensemble backtest (I2-48) | `POST /portfolios/{id}/ensembles {"paths": K}` (K from 1 to 100) runs a simulation portfolio's spec over paths 0 to K-1 of its run as an `engine.ensemble` job. Each path runs in memory on the pure engine (nothing is written to the portfolio's own log) and its outcome (fingerprint, final hash, final value, total return) is stored in `ensemble_path` as soon as it finishes, so a retried job runs only the missing paths. The summary in `ensemble` is computed from the stored rows: mean, median, lowest and highest total return and P(loss) exactly in `Decimal`; VaR and CVaR at 95 % from K6 (`qs_quant.metrics.var_cvar`) once there are 20 paths. `distribution_hash` (SHA-256 over every path's fingerprint, final hash and value) shows that the same spec on the same seeded run gives the same distribution. The detail serves a histogram of the terminal returns; Trade Replay shows it for simulation portfolios. A replay portfolio gets 409 `not-a-simulation` | Implemented | `unit/test_ensemble.py::test_the_same_seed_gives_the_same_distribution`, `::test_each_path_ends_where_the_engine_ends_on_that_path`, `::test_var_and_cvar_come_from_k6_once_there_are_20_paths`; `api/test_ensembles_api.py`; `api/test_ensembles_db.py::test_an_ensemble_runs_every_path_and_stores_its_distribution`, `::test_a_retried_ensemble_runs_only_the_missing_paths`; `api/test_api_roles.py` (role matrix); `frontend/src/trading-pages.test.tsx` (ensemble backtest) |
+
 ## 5. Test results
 
 ### 5.1 Counts per level

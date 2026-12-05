@@ -10,6 +10,11 @@ environment, reported (and the lease extended) after every session. A retried or
 reclaimed job resumes from the committed log (A-FR-13). The result is the run's final
 ``seq``, hash and value.
 
+``engine.ensemble`` (task A20, I2-48) runs a portfolio's spec over the first K paths of
+its simulation run: payload ``{"ensemble_id": "<uuid>"}``, progress = paths stored / K.
+Each path is stored as it finishes, so a retried job runs only the paths still missing
+(:mod:`qs_trading.ensemble_store`); the result is the ensemble's distribution hash.
+
 Which market environments a run can open comes from :func:`environment_factory`: a
 replay over the market service's feed when ``QS_TRADING_MARKET_URL`` is set, a simulation
 path over the simulation service's feed when ``QS_TRADING_SIMULATION_URL`` is set (the
@@ -66,7 +71,15 @@ from qs_trading.domain.strategies import UnknownStrategyKind
 from qs_trading.domain.strategy import LookAheadError
 from qs_trading.engine.core import EngineError
 from qs_trading.engine.runner import run_portfolio
-from qs_trading.engine.store import PortfolioNotFound, PortfolioStore
+from qs_trading.engine.store import PortfolioNotFound, PortfolioStore, load_spec
+from qs_trading.ensemble import NotASimulation, path_spec, run_path, summarise
+from qs_trading.ensemble_store import (
+    EnsembleNotFound,
+    complete_ensemble,
+    load_ensemble,
+    store_path,
+    stored_paths,
+)
 from qs_trading.models import job
 from qs_trading.ports.market_environment import (
     EnvironmentRef,
@@ -80,11 +93,14 @@ from qs_trading.settings import TradingSettings
 
 __all__ = [
     "BUNDLED_DEMO_ENVIRONMENTS",
+    "ENGINE_ENSEMBLE",
     "ENGINE_RUN",
     "PERMANENT_ERRORS",
     "EnvironmentFactory",
     "NoMarketAdapter",
     "build_handlers",
+    "engine_ensemble_handler",
+    "engine_ensemble_key",
     "engine_run_handler",
     "engine_run_key",
     "environment_factory",
@@ -93,12 +109,14 @@ __all__ = [
     "job_queue",
     "no_environments",
     "service_tokens",
+    "submit_engine_ensemble",
     "submit_engine_run",
 ]
 
 log = get_logger(__name__)
 
 ENGINE_RUN = "engine.run"
+ENGINE_ENSEMBLE = "engine.ensemble"
 
 EnvironmentFactory = Callable[[EnvironmentRef], MarketEnvironment]
 """Opens the market environment a portfolio is bound to."""
@@ -126,6 +144,8 @@ PERMANENT_ERRORS: tuple[type[Exception], ...] = (
     ValidationError,
     AccountingError,
     LookAheadError,
+    EnsembleNotFound,
+    NotASimulation,
 )
 """Failures of an ``engine.run`` job that a retry cannot fix: they follow from the stored
 spec, the portfolio's bound fingerprint or the environment's data, which a retry reads
@@ -272,6 +292,89 @@ async def submit_engine_run(
     )
 
 
+def engine_ensemble_key(
+    portfolio_id: uuid.UUID, paths: int, idempotency_key: str | None = None
+) -> str:
+    """The job idempotency key of an ensemble. Without a client key a portfolio has one
+    ensemble per path count: its outcome is fixed by the spec and the run, so asking again
+    returns the one already made."""
+    base = f"{ENGINE_ENSEMBLE}:{portfolio_id}:{paths}"
+    return base if idempotency_key is None else f"{base}:{idempotency_key}"
+
+
+async def submit_engine_ensemble(
+    session: AsyncSession,
+    queue: JobQueue,
+    ensemble_id: uuid.UUID,
+    *,
+    idempotency_key: str,
+) -> Submitted:
+    """Queue the ensemble job of ``ensemble_id`` under ``idempotency_key`` (from
+    :func:`engine_ensemble_key`), or return the job that key already has."""
+    return await queue.submit(
+        session,
+        ENGINE_ENSEMBLE,
+        {"ensemble_id": str(ensemble_id)},
+        idempotency_key=idempotency_key,
+    )
+
+
+def engine_ensemble_handler(
+    database: Database, environments: EnvironmentFactory, queue: JobQueue | None = None
+) -> Handler:
+    """The ``engine.ensemble`` handler: every missing path of the ensemble, then its
+    summary. Failures are permanent or transient exactly as for ``engine.run``."""
+    jobs = queue or JobQueue(job)
+
+    async def handle(claimed: Job, report: ProgressReporter) -> dict[str, object] | None:
+        ensemble = str(claimed.payload.get("ensemble_id"))
+        with bound_contextvars(job_id=str(claimed.id), ensemble_id=ensemble):
+            started, outcome = time.monotonic(), "raised"
+            log.info("ensemble started", attempt=claimed.attempt)
+            try:
+                result = await run_job(claimed, report)
+                outcome = "completed" if result is not None else "failed permanently"
+                return result
+            finally:
+                seconds = round(time.monotonic() - started, 3)
+                log.info("ensemble ended", outcome=outcome, duration_seconds=seconds)
+
+    async def run_job(claimed: Job, report: ProgressReporter) -> dict[str, object] | None:
+        try:
+            ensemble_id = uuid.UUID(str(claimed.payload["ensemble_id"]))
+            async with database.transaction() as session:
+                row = await load_ensemble(session, ensemble_id)
+                spec = await load_spec(session, row.portfolio_id)
+                done = {o.path_index for o in await stored_paths(session, ensemble_id)}
+            for index in range(row.paths):
+                if index not in done:
+                    moved = path_spec(spec, index)
+                    outcome = await run_path(moved, environments(moved.environment))
+                    async with database.transaction() as session:
+                        await store_path(session, ensemble_id, outcome)
+                await report((index + 1) / row.paths)
+            async with database.transaction() as session:
+                outcomes = await stored_paths(session, ensemble_id)
+                summary = summarise(outcomes, row.initial_capital)
+                await complete_ensemble(session, ensemble_id, summary)
+        except PERMANENT_ERRORS as exc:
+            status = await fail_permanently(database, jobs, claimed, exc)
+            log.warning(
+                "job failed permanently" if status else "job failed after losing its claim",
+                job_id=str(claimed.id),
+                attempt=claimed.attempt,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            return None
+        return {
+            "ensemble_id": str(ensemble_id),
+            "paths": summary.paths,
+            "distribution_hash": summary.distribution_hash,
+        }
+
+    return handle
+
+
 def engine_run_handler(
     database: Database, environments: EnvironmentFactory, queue: JobQueue | None = None
 ) -> Handler:
@@ -320,4 +423,7 @@ def build_handlers(
     queue: JobQueue | None = None,
 ) -> dict[str, Handler]:
     """Every handler of the service, by job kind."""
-    return {ENGINE_RUN: engine_run_handler(database, environments, queue)}
+    return {
+        ENGINE_RUN: engine_run_handler(database, environments, queue),
+        ENGINE_ENSEMBLE: engine_ensemble_handler(database, environments, queue),
+    }

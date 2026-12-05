@@ -90,6 +90,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trading/portfolios/{portfolio_id}/ensembles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Ensembles */
+        get: operations["list_ensembles_api_trading_portfolios__portfolio_id__ensembles_get"];
+        put?: never;
+        /** Start Ensemble */
+        post: operations["start_ensemble_api_trading_portfolios__portfolio_id__ensembles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trading/portfolios/{portfolio_id}/ensembles/{ensemble_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ensemble */
+        get: operations["get_ensemble_api_trading_portfolios__portfolio_id__ensembles__ensemble_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/trading/portfolios/{portfolio_id}/events": {
         parameters: {
             query?: never;
@@ -397,6 +432,269 @@ export interface components {
             /** Start Date */
             start_date: string | null;
         };
+        /** EnsembleAccepted */
+        EnsembleAccepted: {
+            /**
+             * Created
+             * @description False when this ensemble had been asked for already
+             */
+            created: boolean;
+            /**
+             * Ensemble Id
+             * Format: uuid
+             */
+            ensemble_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Portfolio Id
+             * Format: uuid
+             */
+            portfolio_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+        };
+        /** EnsembleCreate */
+        EnsembleCreate: {
+            /**
+             * Paths
+             * @description Run the portfolio's spec over paths 0 .. paths-1 of its simulation run
+             */
+            paths: number;
+        };
+        /** EnsembleOut */
+        EnsembleOut: {
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Cvar 95
+             * @description Decimal string; null while pending
+             */
+            cvar_95: string | null;
+            /**
+             * Distribution Hash
+             * @description sha256 over every path's fingerprint, final hash and value; equal hashes mean equal distributions
+             */
+            distribution_hash: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Histogram
+             * @description Terminal returns, equal-width bins
+             */
+            histogram: components["schemas"]["HistogramBinOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Initial Capital
+             * @description Decimal string, USD
+             */
+            initial_capital: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Max Return
+             * @description Decimal string; null while pending
+             */
+            max_return: string | null;
+            /**
+             * Mean Return
+             * @description Decimal string; null while pending
+             */
+            mean_return: string | null;
+            /**
+             * Median Return
+             * @description Decimal string; null while pending
+             */
+            median_return: string | null;
+            /**
+             * Min Return
+             * @description Decimal string; null while pending
+             */
+            min_return: string | null;
+            /**
+             * Outcomes
+             * @description One per stored path, by path index
+             */
+            outcomes: components["schemas"]["EnsemblePathOut"][];
+            /**
+             * Owner Id
+             * Format: uuid
+             */
+            owner_id: string;
+            /**
+             * P Loss
+             * @description Share of paths ending below the initial capital
+             */
+            p_loss: string | null;
+            /** Paths */
+            paths: number;
+            /**
+             * Portfolio Id
+             * Format: uuid
+             */
+            portfolio_id: string;
+            /**
+             * Progress
+             * @description Paths done / paths
+             */
+            progress: number;
+            /**
+             * Simulation Run Id
+             * Format: uuid
+             */
+            simulation_run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /**
+             * Var 95
+             * @description Decimal string; null while pending
+             */
+            var_95: string | null;
+        };
+        /** EnsemblePathOut */
+        EnsemblePathOut: {
+            /**
+             * Final Hash
+             * @description The hash the path's trade log ends on
+             */
+            final_hash: string;
+            /**
+             * Final Value
+             * @description Decimal string, USD
+             */
+            final_value: string;
+            /** Path Index */
+            path_index: number;
+            /** Sessions */
+            sessions: number;
+            /** Source Fingerprint */
+            source_fingerprint: string;
+            /**
+             * Total Return
+             * @description Decimal string: final value / initial capital - 1
+             */
+            total_return: string;
+        };
+        /**
+         * EnsembleSummaryOut
+         * @description An ensemble backtest: the portfolio's spec over the first ``paths`` paths of its
+         *     simulation run. The statistics are null until the job has run every path; VaR and
+         *     CVaR (95 %, historical, a positive number is a loss) stay null below 20 paths.
+         */
+        EnsembleSummaryOut: {
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Cvar 95
+             * @description Decimal string; null while pending
+             */
+            cvar_95: string | null;
+            /**
+             * Distribution Hash
+             * @description sha256 over every path's fingerprint, final hash and value; equal hashes mean equal distributions
+             */
+            distribution_hash: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Initial Capital
+             * @description Decimal string, USD
+             */
+            initial_capital: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Max Return
+             * @description Decimal string; null while pending
+             */
+            max_return: string | null;
+            /**
+             * Mean Return
+             * @description Decimal string; null while pending
+             */
+            mean_return: string | null;
+            /**
+             * Median Return
+             * @description Decimal string; null while pending
+             */
+            median_return: string | null;
+            /**
+             * Min Return
+             * @description Decimal string; null while pending
+             */
+            min_return: string | null;
+            /**
+             * Owner Id
+             * Format: uuid
+             */
+            owner_id: string;
+            /**
+             * P Loss
+             * @description Share of paths ending below the initial capital
+             */
+            p_loss: string | null;
+            /** Paths */
+            paths: number;
+            /**
+             * Portfolio Id
+             * Format: uuid
+             */
+            portfolio_id: string;
+            /**
+             * Progress
+             * @description Paths done / paths
+             */
+            progress: number;
+            /**
+             * Simulation Run Id
+             * Format: uuid
+             */
+            simulation_run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /**
+             * Var 95
+             * @description Decimal string; null while pending
+             */
+            var_95: string | null;
+        };
         /** EventOut */
         EventOut: {
             /**
@@ -527,6 +825,21 @@ export interface components {
              * @enum {string}
              */
             kind: "fixed_bps";
+        };
+        /** HistogramBinOut */
+        HistogramBinOut: {
+            /** Count */
+            count: number;
+            /**
+             * Lower
+             * @description Decimal string, total return
+             */
+            lower: string;
+            /**
+             * Upper
+             * @description Decimal string; the last bin includes it
+             */
+            upper: string;
         };
         /**
          * HoldingChangeOut
@@ -1435,6 +1748,195 @@ export interface operations {
                 };
             };
             /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_ensembles_api_trading_portfolios__portfolio_id__ensembles_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnsembleSummaryOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    start_ensemble_api_trading_portfolios__portfolio_id__ensembles_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A new key makes a new ensemble; the same key returns the same one */
+                "Idempotency-Key"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnsembleCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnsembleAccepted"];
+                };
+            };
+            /** @description The body is not valid JSON */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_ensemble_api_trading_portfolios__portfolio_id__ensembles__ensemble_id__get: {
+        parameters: {
+            query?: {
+                bins?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                portfolio_id: string;
+                ensemble_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnsembleOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
