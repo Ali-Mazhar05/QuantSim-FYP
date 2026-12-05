@@ -16,6 +16,7 @@ from qs_trading.adapters.file_environment import FileEnvironment
 from qs_trading.engine.core import Engine, ResumeMismatch, RunSpec
 from qs_trading.engine.runner import MemorySink, load_ticks, run_portfolio
 from qs_trading.jobs import (
+    ENGINE_ENSEMBLE,
     ENGINE_RUN,
     build_handlers,
     engine_run_key,
@@ -143,6 +144,6 @@ async def test_the_environment_must_be_the_one_the_portfolio_is_bound_to() -> No
 def test_job_keys_and_handlers(settings: TradingSettings) -> None:
     assert engine_run_key(PORTFOLIO) == f"engine.run:{PORTFOLIO}"
     assert engine_run_key(PORTFOLIO, "abc") == f"engine.run:{PORTFOLIO}:abc"
-    assert set(build_handlers(Database(settings))) == {ENGINE_RUN}
+    assert set(build_handlers(Database(settings))) == {ENGINE_RUN, ENGINE_ENSEMBLE}
     with pytest.raises(MarketEnvironmentError, match="no market adapter"):
         no_environments(REF)
