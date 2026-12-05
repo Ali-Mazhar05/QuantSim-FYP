@@ -1243,6 +1243,14 @@ export interface components {
              */
             status: "queued" | "running" | "succeeded" | "failed";
         };
+        /** RunCreate */
+        RunCreate: {
+            /**
+             * Replay Session Id
+             * @description Pace the run by this replay session of the market service: each session runs only once the session's clock reaches it (the portfolio's replay environment only)
+             */
+            replay_session_id?: string | null;
+        };
         /** RunOut */
         RunOut: {
             /** Attempts */
@@ -1273,6 +1281,11 @@ export interface components {
              * @description Sessions committed / sessions in total
              */
             progress: number;
+            /**
+             * Replay Session Id
+             * @description The replay session a paced run follows
+             */
+            replay_session_id?: string | null;
             /**
              * Result
              * @description Final seq, hash and value once the run has succeeded
@@ -2299,7 +2312,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RunCreate"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {
@@ -2308,6 +2325,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunAccepted"];
+                };
+            };
+            /** @description The body is not valid JSON */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unauthorized */

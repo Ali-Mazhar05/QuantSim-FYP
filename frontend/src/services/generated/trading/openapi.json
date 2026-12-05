@@ -1826,6 +1826,26 @@
         "title": "RunAccepted",
         "type": "object"
       },
+      "RunCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "replay_session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pace the run by this replay session of the market service: each session runs only once the session's clock reaches it (the portfolio's replay environment only)",
+            "title": "Replay Session Id"
+          }
+        },
+        "title": "RunCreate",
+        "type": "object"
+      },
       "RunOut": {
         "properties": {
           "attempts": {
@@ -1880,6 +1900,19 @@
             "minimum": 0.0,
             "title": "Progress",
             "type": "number"
+          },
+          "replay_session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The replay session a paced run follows",
+            "title": "Replay Session Id"
           },
           "result": {
             "anyOf": [
@@ -3627,6 +3660,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunCreate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -3637,6 +3687,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
           },
           "401": {
             "content": {

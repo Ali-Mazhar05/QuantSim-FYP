@@ -47,6 +47,7 @@ __all__ = [
     "PositionOut",
     "RebuildOut",
     "RunAccepted",
+    "RunCreate",
     "RunOut",
     "SlippageModelOut",
     "StateOut",
@@ -57,6 +58,7 @@ __all__ = [
     "forbidden",
     "log_broken",
     "money_text",
+    "not_a_replay",
     "not_a_simulation",
     "not_found",
     "run_in_progress",
@@ -191,6 +193,15 @@ class PortfolioOut(BaseModel):
     updated_at: datetime
 
 
+class RunCreate(_Body):
+    replay_session_id: uuid.UUID | None = Field(
+        default=None,
+        description="Pace the run by this replay session of the market service: each "
+        "session runs only once the session's clock reaches it (the portfolio's replay "
+        "environment only)",
+    )
+
+
 class RunAccepted(BaseModel):
     job_id: uuid.UUID
     portfolio_id: uuid.UUID
@@ -205,6 +216,9 @@ class RunOut(BaseModel):
     progress: float = Field(ge=0, le=1, description="Sessions committed / sessions in total")
     attempts: int
     max_attempts: int
+    replay_session_id: uuid.UUID | None = Field(
+        default=None, description="The replay session a paced run follows"
+    )
     error: str | None
     result: dict[str, Any] | None = Field(
         description="Final seq, hash and value once the run has succeeded"
@@ -533,6 +547,20 @@ def run_in_progress(job_id: uuid.UUID) -> ServiceError:
         f"Run {job_id} of this portfolio is still queued or running; wait for it to finish.",
         type_=RUN_IN_PROGRESS,
         extra={"job_id": str(job_id)},
+    )
+
+
+NOT_A_REPLAY = "urn:quantsim:problem:not-a-replay"
+
+
+def not_a_replay() -> ServiceError:
+    """A 409 for a paced run of a portfolio that runs on a simulation path."""
+    return ServiceError(
+        409,
+        "Not a replay portfolio",
+        "A paced run follows a replay session over the portfolio's replay environment; "
+        "this portfolio runs on a simulation path.",
+        type_=NOT_A_REPLAY,
     )
 
 

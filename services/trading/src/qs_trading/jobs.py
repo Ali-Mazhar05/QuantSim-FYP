@@ -10,6 +10,11 @@ environment, reported (and the lease extended) after every session. A retried or
 reclaimed job resumes from the committed log (A-FR-13). The result is the run's final
 ``seq``, hash and value.
 
+A run may be **paced** (task A20, I2-49): ``{"portfolio_id", "replay_session_id"}``
+makes it follow a replay session of the market service through a
+:class:`~qs_trading.pacing.Pacer` (see :mod:`qs_trading.pacing`); the clock is read over
+the market feed's client (:func:`session_clocks`).
+
 ``engine.ensemble`` (task A20, I2-48) runs a portfolio's spec over the first K paths of
 its simulation run: payload ``{"ensemble_id": "<uuid>"}``, progress = paths stored / K.
 Each path is stored as it finishes, so a retried job runs only the paths still missing
@@ -66,11 +71,12 @@ from qs_trading.adapters.http_environment import (
     ReplayFeed,
     SimulationPathFeed,
 )
+from qs_trading.adapters.http_session_clock import HttpSessionClock
 from qs_trading.domain.accounting import AccountingError
 from qs_trading.domain.strategies import UnknownStrategyKind
 from qs_trading.domain.strategy import LookAheadError
-from qs_trading.engine.core import EngineError
-from qs_trading.engine.runner import run_portfolio
+from qs_trading.engine.core import EngineError, RunSpec
+from qs_trading.engine.runner import RunResult, run_portfolio
 from qs_trading.engine.store import PortfolioNotFound, PortfolioStore, load_spec
 from qs_trading.ensemble import NotASimulation, path_spec, run_path, summarise
 from qs_trading.ensemble_store import (
@@ -81,6 +87,12 @@ from qs_trading.ensemble_store import (
     stored_paths,
 )
 from qs_trading.models import job
+from qs_trading.pacing import (
+    PacedSessionMismatch,
+    PacedSessionStalled,
+    Pacer,
+    SessionClock,
+)
 from qs_trading.ports.market_environment import (
     EnvironmentRef,
     FingerprintChanged,
@@ -96,8 +108,10 @@ __all__ = [
     "ENGINE_ENSEMBLE",
     "ENGINE_RUN",
     "PERMANENT_ERRORS",
+    "ClockFactory",
     "EnvironmentFactory",
     "NoMarketAdapter",
+    "NoSessionClock",
     "build_handlers",
     "engine_ensemble_handler",
     "engine_ensemble_key",
@@ -107,8 +121,10 @@ __all__ = [
     "fail_permanently",
     "is_permanent",
     "job_queue",
+    "no_clocks",
     "no_environments",
     "service_tokens",
+    "session_clocks",
     "submit_engine_ensemble",
     "submit_engine_run",
 ]
@@ -121,9 +137,24 @@ ENGINE_ENSEMBLE = "engine.ensemble"
 EnvironmentFactory = Callable[[EnvironmentRef], MarketEnvironment]
 """Opens the market environment a portfolio is bound to."""
 
+ClockFactory = Callable[[str], SessionClock]
+"""Opens the clock of a replay session, by its id (paced runs)."""
+
 
 class NoMarketAdapter(MarketEnvironmentError):
     """No adapter is configured for the portfolio's kind of environment."""
+
+
+class NoSessionClock(MarketEnvironmentError):
+    """A paced run, but no market service is configured to read the session from."""
+
+
+def no_clocks(session_id: str) -> SessionClock:
+    """The clock factory without a market service: every paced run fails clearly."""
+    raise NoSessionClock(
+        f"replay session {session_id}: no market service is configured"
+        " (QS_TRADING_MARKET_URL) to follow it"
+    )
 
 
 def no_environments(ref: EnvironmentRef) -> MarketEnvironment:
@@ -146,6 +177,9 @@ PERMANENT_ERRORS: tuple[type[Exception], ...] = (
     LookAheadError,
     EnsembleNotFound,
     NotASimulation,
+    NoSessionClock,
+    PacedSessionMismatch,
+    PacedSessionStalled,
 )
 """Failures of an ``engine.run`` job that a retry cannot fix: they follow from the stored
 spec, the portfolio's bound fingerprint or the environment's data, which a retry reads
@@ -263,6 +297,28 @@ def environment_factory(
     return open_environment
 
 
+def session_clocks(
+    settings: TradingSettings,
+    *,
+    market: FeedClient | None = None,
+    tokens: TokenProvider | None = None,
+) -> ClockFactory:
+    """Replay-session clocks read from the market service when ``QS_TRADING_MARKET_URL``
+    is set (through K3's ``ServiceClient``, as the replay feed is), otherwise none."""
+    if market is None:
+        if not settings.trading_market_url:
+            return no_clocks
+        market = _feed_client(
+            settings, settings.trading_market_url, tokens or service_tokens(settings)
+        )
+    client = market
+
+    def open_clock(session_id: str) -> SessionClock:
+        return HttpSessionClock(client, session_id)
+
+    return open_clock
+
+
 def job_queue(settings: TradingSettings) -> JobQueue:
     return JobQueue(
         job, lease_seconds=settings.job_lease_seconds, max_attempts=settings.job_max_attempts
@@ -282,12 +338,17 @@ async def submit_engine_run(
     portfolio_id: uuid.UUID,
     *,
     idempotency_key: str | None = None,
+    replay_session_id: uuid.UUID | None = None,
 ) -> Submitted:
-    """Queue the run of ``portfolio_id``, or return the job already queued for it."""
+    """Queue the run of ``portfolio_id`` (paced by ``replay_session_id`` when given), or
+    return the job already queued for it."""
+    payload = {"portfolio_id": str(portfolio_id)}
+    if replay_session_id is not None:
+        payload["replay_session_id"] = str(replay_session_id)
     return await queue.submit(
         session,
         ENGINE_RUN,
-        {"portfolio_id": str(portfolio_id)},
+        payload,
         idempotency_key=engine_run_key(portfolio_id, idempotency_key),
     )
 
@@ -376,7 +437,10 @@ def engine_ensemble_handler(
 
 
 def engine_run_handler(
-    database: Database, environments: EnvironmentFactory, queue: JobQueue | None = None
+    database: Database,
+    environments: EnvironmentFactory,
+    queue: JobQueue | None = None,
+    clocks: ClockFactory = no_clocks,
 ) -> Handler:
     """The ``engine.run`` handler. ``queue`` only records a permanent failure; any queue
     over the service's ``job`` table will do."""
@@ -402,7 +466,11 @@ def engine_run_handler(
             store = PortfolioStore(database, portfolio_id, run_id=claimed.id)
             spec = await store.load_spec()
             environment = environments(spec.environment)
-            result = await run_portfolio(spec, environment, store, progress=report)
+            paced_by = claimed.payload.get("replay_session_id")
+            if paced_by is None:
+                result = await run_portfolio(spec, environment, store, progress=report)
+            else:
+                result = await run_paced(spec, environment, store, str(paced_by), report)
         except PERMANENT_ERRORS as exc:
             status = await fail_permanently(database, jobs, claimed, exc)
             log.warning(
@@ -414,6 +482,32 @@ def engine_run_handler(
             return None
         return result.to_json()
 
+    async def run_paced(
+        spec: RunSpec,
+        environment: MarketEnvironment,
+        store: PortfolioStore,
+        session_id: str,
+        report: ProgressReporter,
+    ) -> RunResult:
+        if spec.environment.env_type != "replay":
+            raise PacedSessionMismatch(
+                f"portfolio {spec.portfolio_id} runs on a simulation path; only a replay "
+                "can follow a replay session"
+            )
+        done = 0.0
+
+        async def progress(share: float) -> None:
+            nonlocal done
+            done = share
+            await report(share)
+
+        async def heartbeat() -> None:
+            await report(done)
+
+        pacer = Pacer(clocks(session_id), spec.environment.env_id, heartbeat=heartbeat)
+        log.info("paced run follows replay session", replay_session_id=session_id)
+        return await run_portfolio(spec, environment, store, progress=progress, gate=pacer.wait_for)
+
     return handle
 
 
@@ -421,9 +515,10 @@ def build_handlers(
     database: Database,
     environments: EnvironmentFactory = no_environments,
     queue: JobQueue | None = None,
+    clocks: ClockFactory = no_clocks,
 ) -> dict[str, Handler]:
     """Every handler of the service, by job kind."""
     return {
-        ENGINE_RUN: engine_run_handler(database, environments, queue),
+        ENGINE_RUN: engine_run_handler(database, environments, queue, clocks),
         ENGINE_ENSEMBLE: engine_ensemble_handler(database, environments, queue),
     }

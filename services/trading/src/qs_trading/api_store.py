@@ -147,8 +147,15 @@ class TradingStore(Protocol):
         self, values: PortfolioValues, *, owner_id: uuid.UUID
     ) -> PortfolioOut: ...
 
-    async def submit_run(self, portfolio_id: uuid.UUID, idempotency_key: str | None) -> RunAccepted:
-        """Queues a run, or returns the job of the same idempotency key. Raises
+    async def submit_run(
+        self,
+        portfolio_id: uuid.UUID,
+        idempotency_key: str | None,
+        *,
+        replay_session_id: uuid.UUID | None = None,
+    ) -> RunAccepted:
+        """Queues a run (paced by ``replay_session_id`` when given), or returns the job of
+        the same idempotency key. Raises
         :class:`RunInProgress` when the key is new and another run job of the portfolio
         is still queued or running."""
         ...
@@ -533,7 +540,13 @@ class SqlTradingStore:
         assert created is not None
         return created
 
-    async def submit_run(self, portfolio_id: uuid.UUID, idempotency_key: str | None) -> RunAccepted:
+    async def submit_run(
+        self,
+        portfolio_id: uuid.UUID,
+        idempotency_key: str | None,
+        *,
+        replay_session_id: uuid.UUID | None = None,
+    ) -> RunAccepted:
         # Serialises the submits of this portfolio until the request's transaction ends
         await self.session.execute(
             select(portfolio.c.id).where(portfolio.c.id == portfolio_id).with_for_update()
@@ -548,7 +561,11 @@ class SqlTradingStore:
             if active is not None:
                 raise RunInProgress(portfolio_id, active)
         submitted = await submit_engine_run(
-            self.session, self.queue, portfolio_id, idempotency_key=idempotency_key
+            self.session,
+            self.queue,
+            portfolio_id,
+            idempotency_key=idempotency_key,
+            replay_session_id=replay_session_id,
         )
         state = await self.queue.get(self.session, submitted.id)
         assert state is not None
@@ -599,6 +616,7 @@ class SqlTradingStore:
             progress=row.progress,
             attempts=row.attempts,
             max_attempts=row.max_attempts,
+            replay_session_id=row.payload.get("replay_session_id"),
             error=row.error,
             result=row.result,
             created_at=row.created_at,

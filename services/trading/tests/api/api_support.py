@@ -213,7 +213,13 @@ class FakeStore:
         self.portfolios[created.id] = created
         return created
 
-    async def submit_run(self, portfolio_id: uuid.UUID, idempotency_key: str | None) -> RunAccepted:
+    async def submit_run(
+        self,
+        portfolio_id: uuid.UUID,
+        idempotency_key: str | None,
+        *,
+        replay_session_id: uuid.UUID | None = None,
+    ) -> RunAccepted:
         key = engine_run_key(portfolio_id, idempotency_key)
         existing = self.jobs.get(key)
         if existing is None:
@@ -227,6 +233,7 @@ class FakeStore:
                 progress=0.0,
                 attempts=0,
                 max_attempts=3,
+                replay_session_id=replay_session_id,
                 error=None,
                 result=None,
                 created_at=_now(),
