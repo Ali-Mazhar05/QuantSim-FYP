@@ -10,14 +10,15 @@ sees half a window. The end of the analysis and its ``tda.completed`` event are 
 too.
 
 Failures (ADR 07 D10): a request the market refuses for good fails the analysis with the market's
-detail and is not retried. Anything else is raised, so K1 runs the job again; on the last attempt
-the analysis is first marked failed with the reason.
+detail and is not retried, and so does a range that holds no window, or a resumed analysis whose
+stored windows no longer match the market's. Anything else is raised, so K1 runs the job again;
+on the last attempt the analysis is first marked failed with the reason.
 """
 
 import importlib.metadata
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -63,6 +64,12 @@ REGIME = "regime.transition"
 FINISHED = ("succeeded", "failed")
 # Errors from reaching the market: transient, retried by K1
 MARKET_ERRORS = (ServiceError, OSError, TimeoutError, CorrelationChanged)
+
+
+class StoredWindowsChanged(Exception):
+    """A resumed analysis's stored windows differ from the windows fetched again: the market's
+    data changed between attempts. Retrying cannot help, and storing the rest would mix two
+    versions of the data in one analysis."""
 
 
 def qs_quant_version() -> str:
@@ -142,8 +149,20 @@ def make_handler(database: Database, source: CorrelationSource, max_attempts: in
                 reason = f"market unavailable after {max_attempts} attempts: {_detail(error)}"
                 await fail_analysis(database, analysis_id, reason)
             raise
+        if not windows:
+            reason = (
+                f"no correlation windows: the range holds fewer than {row.window_length} "
+                "sessions the instruments share"
+            )
+            await fail_analysis(database, analysis_id, reason)
+            log.warning("tda analysis has no windows", analysis_id=str(analysis_id))
+            return {"status": "failed", "reason": reason}
         try:
             await _analyse(database, analysis_id, row.step, windows, report)
+        except StoredWindowsChanged as changed:
+            await fail_analysis(database, analysis_id, str(changed))
+            log.warning("tda analysis input changed", analysis_id=str(analysis_id))
+            return {"status": "failed", "reason": str(changed)}
         except Exception as error:
             if job.attempt >= max_attempts:
                 reason = f"failed after {max_attempts} attempts: {type(error).__name__}: {error}"
@@ -188,6 +207,9 @@ async def _analyse(
                 select(
                     tda_window.c.seq,
                     tda_window.c.id,
+                    tda_window.c.start_date,
+                    tda_window.c.end_date,
+                    tda_window.c.source_fingerprint,
                     tda_window.c.skipped_reason,
                     persistence_landscape.c.l1,
                     persistence_landscape.c.levels,
@@ -202,6 +224,11 @@ async def _analyse(
                 .order_by(tda_window.c.seq)
             )
         ).all()
+        done = len(stored)
+        if [row.seq for row in stored] != list(range(done)):
+            raise RuntimeError(f"analysis {analysis_id} has stored windows out of sequence")
+        # Raised inside the transaction, so the new total above is not kept either
+        _check_unchanged(stored, windows)
 
     # Resume: the windows already stored, with the L1 norms the later scores need and the
     # landscapes the later transitions need, read back
@@ -211,9 +238,6 @@ async def _analyse(
         history.skipped.append(row.skipped_reason)
         levels = None if row.levels is None else np.asarray(row.levels, dtype=np.float64)
         history.transition(row.id, levels)
-    done = len(stored)
-    if [row.seq for row in stored] != list(range(done)):
-        raise RuntimeError(f"analysis {analysis_id} has stored windows out of sequence")
 
     for seq in range(done, total):
         await _store_window(database, analysis_id, seq, windows[seq], step, history)
@@ -274,6 +298,22 @@ async def _analyse(
                 },
             ),
         )
+
+
+def _check_unchanged(stored: Sequence[Any], windows: list[CorrelationWindow]) -> None:
+    """Every stored window must be the fetched window of the same position: same dates and the
+    same C4 fingerprint (ADR 07 D9). Otherwise :class:`StoredWindowsChanged`."""
+    for row in stored:
+        fetched = windows[row.seq] if row.seq < len(windows) else None
+        if fetched is None or (row.start_date, row.end_date, row.source_fingerprint) != (
+            fetched.start,
+            fetched.end,
+            fetched.fingerprint,
+        ):
+            raise StoredWindowsChanged(
+                f"the market's correlations changed after {len(stored)} windows were stored "
+                f"(window {row.seq} differs); start a new analysis"
+            )
 
 
 async def _store_window(
@@ -391,4 +431,12 @@ async def _store_window(
         )
 
 
-__all__ = ["COMPLETED", "KIND", "REGIME", "TDA_CODE_VERSION", "make_handler", "qs_quant_version"]
+__all__ = [
+    "COMPLETED",
+    "KIND",
+    "REGIME",
+    "TDA_CODE_VERSION",
+    "StoredWindowsChanged",
+    "make_handler",
+    "qs_quant_version",
+]
