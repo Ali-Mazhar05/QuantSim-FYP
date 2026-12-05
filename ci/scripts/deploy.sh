@@ -41,6 +41,7 @@ if [[ "$COMPOSE_TARGET" != "none" ]]; then
   profiles=()
   [[ "$FRONTEND_TARGET" == "compose" ]] && profiles+=(--profile frontend)
   [[ "${MAILPIT:-false}" == "true" ]] && profiles+=(--profile mailpit)
+  [[ "${TRACING:-false}" == "true" ]] && profiles+=(--profile tracing)
   # One market scheduler for all environments: only where deploy/env/<env>.env enables it
   [[ "${QS_INGEST_SCHEDULER_ENABLED:-false}" == "true" ]] && profiles+=(--profile scheduler)
   # Generated services run their worker and relay in their own containers unless the

@@ -64,6 +64,7 @@ from qs_template import Database
 from qs_template.jobs import Handler, Job, JobQueue, ProgressReporter, Submitted
 from qs_template.logging import get_logger
 from qs_template.service_client import TokenProvider, service_tokens_from_settings
+from qs_template.tracing import job_payload_context
 from qs_trading.adapters.feed_client import FeedClient, service_client_feed
 from qs_trading.adapters.file_environment import FixtureError, file_environments
 from qs_trading.adapters.http_environment import (
@@ -342,7 +343,7 @@ async def submit_engine_run(
 ) -> Submitted:
     """Queue the run of ``portfolio_id`` (paced by ``replay_session_id`` when given), or
     return the job already queued for it."""
-    payload = {"portfolio_id": str(portfolio_id)}
+    payload = {"portfolio_id": str(portfolio_id), **job_payload_context()}
     if replay_session_id is not None:
         payload["replay_session_id"] = str(replay_session_id)
     return await queue.submit(
@@ -375,7 +376,7 @@ async def submit_engine_ensemble(
     return await queue.submit(
         session,
         ENGINE_ENSEMBLE,
-        {"ensemble_id": str(ensemble_id)},
+        {"ensemble_id": str(ensemble_id), **job_payload_context()},
         idempotency_key=idempotency_key,
     )
 
