@@ -19,7 +19,12 @@ from qs_template.messaging import OutboxRelay
 from qs_template.revocation import RevocationList
 from qs_trading.api import build_routers
 from qs_trading.demo.feeds import demo_feeds_app
-from qs_trading.jobs import build_handlers, environment_factory, job_queue
+from qs_trading.jobs import (
+    build_handlers,
+    environment_factory,
+    job_queue,
+    session_clocks,
+)
 from qs_trading.settings import TradingSettings
 
 
@@ -31,7 +36,7 @@ def embedded_loops(settings: TradingSettings, database: Database) -> BackgroundT
     worker = Worker(
         database,
         job_queue(settings),
-        build_handlers(database, environment_factory(settings)),
+        build_handlers(database, environment_factory(settings), clocks=session_clocks(settings)),
         poll_seconds=settings.job_poll_seconds,
     )
     tasks.add("worker", worker.run, worker.stop)

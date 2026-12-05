@@ -6,6 +6,22 @@ repository or in Jenkins.
 
 ## 2026-12-05
 
+**Delivered (Iteration 2, Lane A stretch, task A20):**
+
+- **A20 ensemble backtest (I2-48):** a simulation portfolio's spec runs over the first K
+  paths (1 to 100) of its run as an `engine.ensemble` job; each path is stored as it
+  finishes, so a retried job resumes. Served with P(loss), mean, median, VaR and CVaR at
+  95 % (K6, from 20 paths) and a histogram of terminal returns; a `distribution_hash`
+  shows that the same seed gives the same distribution. New tables `ensemble` and
+  `ensemble_path` (migration 0004); panel on Trade Replay for simulation portfolios.
+- **A20 paced trading (I2-49):** a replay portfolio's run can be bound to a market replay
+  session (`replay_session_id` on the run submit); the worker waits for the session clock
+  before each session, so pause and play hold and release the portfolio. The paced log
+  equals the unpaced one; a session left paused for over an hour ends the run.
+- **A20 tracing (I2-68):** OpenTelemetry in the service template, switched on by
+  `QS_OTEL_ENDPOINT`: one trace follows a trading request into the job it queues and the
+  feed calls that job makes. DEV runs Jaeger (UI on the lab PC at `127.0.0.1:16686`).
+
 **Delivered (Iteration 2, Lane C), each through `lane/c-quant` into `develop` and verified on DEV:**
 
 - **Task 2 (#231, #232, build 139):** the risk image with the TDA library.
