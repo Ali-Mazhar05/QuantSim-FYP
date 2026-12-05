@@ -146,6 +146,16 @@ export const quantiles = (runId: string, scale = 1): Schemas['QuantilesOut'] => 
   ],
 })
 
+export const runLimits: Schemas['RunLimits'] = {
+  min_paths: 20,
+  max_paths: 100_000,
+  max_steps: 2520,
+  max_instruments: 40,
+  max_run_values: 20_000_000,
+  full_storage_max_values: 252_000,
+  full_storage_max_instruments: 10,
+}
+
 export const scenarios: Schemas['ScenarioOut'][] = [
   {
     id: '7c1f0b2a-3d4e-4f50-8a6b-9c0d1e2f3a4b',

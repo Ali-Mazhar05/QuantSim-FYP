@@ -1,0 +1,19 @@
+{
+  "event_id": "c3e1a9d2-7b4f-4e8a-9c1d-2f6b8e0a4d37",
+  "event_type": "tda.completed",
+  "event_version": 1,
+  "occurred_at": "2026-12-04T10:02:41.512304Z",
+  "producer": "risk",
+  "aggregate_type": "tda_analysis",
+  "aggregate_id": "3b0c8f9e-5d6a-4c1b-9f3e-2a7d4e6b8c10",
+  "correlation_id": null,
+  "data": {
+    "analysis_id": "3b0c8f9e-5d6a-4c1b-9f3e-2a7d4e6b8c10",
+    "windows": 566,
+    "skipped": 0,
+    "flagged": 3,
+    "last_score": 62.4,
+    "qs_quant_version": "0.2.0",
+    "tda_code_version": "1"
+  }
+}

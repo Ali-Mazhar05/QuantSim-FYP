@@ -56,6 +56,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from qs_template.db import Database
 from qs_template.logging import get_logger
+from qs_template.tracing import trace_job
 
 log = get_logger(__name__)
 
@@ -444,7 +445,12 @@ class Worker:
                 lost.set()
                 raise LeaseLost(f"lost the lease on job {job.id}")
 
-        task: asyncio.Task[Mapping[str, Any] | None] = asyncio.create_task(handler(job, report))
+        async def traced() -> Mapping[str, Any] | None:
+            # In the task, so the span is current for everything the handler awaits
+            with trace_job(job.kind, str(job.id), job.attempt, job.payload):
+                return await handler(job, report)
+
+        task: asyncio.Task[Mapping[str, Any] | None] = asyncio.create_task(traced())
 
         async def keep_lease() -> None:
             interval = self.queue.lease_seconds / 3

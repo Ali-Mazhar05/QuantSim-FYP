@@ -9,4 +9,5 @@ export const simulationKeys = {
   calibrations: () => [...simulationKeys.all, 'calibrations'] as const,
   calibration: (id: string) => [...simulationKeys.calibrations(), 'one', id] as const,
   scenarios: () => [...simulationKeys.all, 'scenarios'] as const,
+  limits: () => [...simulationKeys.all, 'limits'] as const,
 }

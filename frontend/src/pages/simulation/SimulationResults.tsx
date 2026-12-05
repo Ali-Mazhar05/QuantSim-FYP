@@ -88,7 +88,7 @@ export default function SimulationResults() {
         breadcrumbs={[{ label: 'Simulations', to: '/simulation/runs' }, { label: `#${short}` }]}
         description={
           run
-            ? `${MODEL_NAMES[run.model]} · ${run.symbols.join(', ')} · ${run.n_paths.toLocaleString()} paths · ${run.n_steps} steps${run.scenario ? ` · scenario ${run.scenario}` : ''}`
+            ? `${MODEL_NAMES[run.model]} · ${run.symbols.join(', ')} · ${run.n_paths.toLocaleString()} paths · ${run.n_steps} steps${Number.isSafeInteger(run.seed) ? ` · seed ${run.seed}` : ''}${run.scenario ? ` · scenario ${run.scenario}` : ''}`
             : undefined
         }
         action={

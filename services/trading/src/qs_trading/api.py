@@ -8,6 +8,9 @@ Quants and admins (``create_portfolios``):  POST /portfolios, POST /portfolios/{
     (409 ``run-in-progress`` while another run of the portfolio is queued or running)
 Projections, state, verify and metrics (any role), rebuild (admins): see
 :mod:`qs_trading.api_projections`
+Ensemble backtests (A20): POST /portfolios/{id}/ensembles (``create_portfolios``),
+GET /portfolios/{id}/ensembles and GET /portfolios/{id}/ensembles/{ensemble_id} (any
+role), see :mod:`qs_trading.api_ensembles`
 Demo environments (any role):  GET /demo-environments, see :mod:`qs_trading.api_environments`
 Operational metrics (admins): GET /ops/metrics, see :mod:`qs_trading.api_ops`
 
@@ -24,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from qs_template import Database
 from qs_template.auth import Authenticator
 from qs_template.jobs import JobQueue
+from qs_trading.api_ensembles import build_ensemble_routers
 from qs_trading.api_environments import build_environment_routers
 from qs_trading.api_ops import OpsFactory, OpsReader, SqlOpsReader, build_ops_routers
 from qs_trading.api_portfolios import build_portfolio_routers
@@ -74,6 +78,7 @@ def build_routers(
         *build_portfolio_routers(auth=auth, store=request_store),
         *build_run_routers(auth=auth, store=request_store),
         *build_projection_routers(auth=auth, store=request_store, metrics=metrics),
+        *build_ensemble_routers(auth=auth, store=request_store),
         *build_environment_routers(auth=auth, demo_environments=demo_environments),
         *build_ops_routers(auth=auth, ops=request_ops),
     ]
