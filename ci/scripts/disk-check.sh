@@ -2,13 +2,16 @@
 # Reports the free disk space on the Jenkins host (A-NFR-15): the filesystem holding
 # Docker's data (images, volumes, build cache: what fills up first) and the one holding the
 # build workspace. Prints a WARNING line for each below DISK_MIN_FREE_GB (default 20).
-# Advisory only: it never fails the build, whatever happens, so the Prepare stage calls
-# it as is. Free space by hand: ci/scripts/sweep.sh.
-#   usage: disk-check.sh
+# Advisory by default: it never fails, so the Prepare stage calls it as is. With
+# DISK_ENFORCE=true (the Deploy stage) it exits 1 when either filesystem is below the
+# minimum, so no environment is deployed onto a host about to run out of space.
+# Free space by hand: ci/scripts/sweep.sh.
+#   usage: [DISK_ENFORCE=true] disk-check.sh
 source "$(dirname "$0")/lib.sh"
 set +e +o pipefail
 
 min_gb="${DISK_MIN_FREE_GB:-20}"
+low=0
 [[ "$min_gb" =~ ^[0-9]+$ ]] || min_gb=20
 
 # Free GiB of the filesystem holding a path, from `df -Pk` output on stdin
@@ -20,6 +23,7 @@ report() {
     log "disk check: could not read the free space of $what ($path)"
   elif (( free < min_gb )); then
     log "WARNING: disk check: only ${free} GB free for $what ($path), below ${min_gb} GB; run ci/scripts/sweep.sh or free space on the Jenkins host"
+    low=1
   else
     log "disk check: ${free} GB free for $what ($path), minimum ${min_gb} GB"
   fi
@@ -46,4 +50,8 @@ fi
 
 workspace="${WORKSPACE:-$REPO_ROOT}"
 report "the workspace" "$workspace" "$(df -Pk "$workspace" 2>/dev/null | free_gb_of)"
+if [[ "${DISK_ENFORCE:-false}" == "true" ]] && (( low )); then
+  log "disk check: below ${min_gb} GB free, so this deploy stops (A-NFR-15)"
+  exit 1
+fi
 exit 0

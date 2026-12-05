@@ -282,6 +282,8 @@ pipeline {
         // 35 minutes, as the DEV gate also calibrates and runs a Monte Carlo simulation
         timeout(time: 35, unit: 'MINUTES') {
           script { qsCheckout() }
+          // A-NFR-15: no deploy onto a host below the free-space minimum (20 GB)
+          sh 'DISK_ENFORCE=true ci/scripts/disk-check.sh'
           lock(resource: "env-${env.QS_ENV}") {
             script {
               ghcrLogin()
