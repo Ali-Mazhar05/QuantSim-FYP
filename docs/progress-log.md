@@ -12,6 +12,10 @@ repository or in Jenkins.
   95 % (K6, from 20 paths) and a histogram of terminal returns; a `distribution_hash`
   shows that the same seed gives the same distribution. New tables `ensemble` and
   `ensemble_path` (migration 0004); panel on Trade Replay for simulation portfolios.
+- **A20 paced trading (I2-49):** a replay portfolio's run can be bound to a market replay
+  session (`replay_session_id` on the run submit); the worker waits for the session clock
+  before each session, so pause and play hold and release the portfolio. The paced log
+  equals the unpaced one; a session left paused for over an hour ends the run.
 
 
 - K5 and K6 (C-FR-01 to 06) built by Ali (#145, #154) to unblock Lanes A and B; Lane C keeps the rest.
