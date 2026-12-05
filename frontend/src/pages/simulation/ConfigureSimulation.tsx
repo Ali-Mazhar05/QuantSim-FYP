@@ -14,6 +14,7 @@ import { classifyError } from '../../hooks/apiError'
 import { simulationKeys } from '../../hooks/keys/simulation'
 import { useEnvironments } from '../../hooks/useEnvironments'
 import { useCalibrations, useCreateRun, useRunLimits } from '../../hooks/useSimulation'
+import { ApiError } from '../../services/api/client'
 import { CalibrationRefusedError, type ModelName, ensureCalibrations } from '../../services/api/simulation'
 import RunSizeFields from './RunSizeFields'
 import { DEFAULT_PATHS, DEFAULT_STEPS, checkRunSize } from './runSize'
@@ -33,7 +34,7 @@ export default function ConfigureSimulation() {
   const queryClient = useQueryClient()
   const canLaunch = useCan('launch_simulations')
   const { active, environments, error: environmentError } = useEnvironments()
-  const { calibrations } = useCalibrations()
+  const { calibrations, error: calibrationError } = useCalibrations()
   const createRun = useCreateRun()
   const [model, setModel] = useState<ModelName>('gbm')
   const [phase, setPhase] = useState<Phase>('idle')
@@ -57,6 +58,19 @@ export default function ConfigureSimulation() {
       )
     : undefined
   const busy = phase !== 'idle'
+  // what the page needs before it can offer a run: the environments and the stored fits
+  const loading = (environments === null && !environmentError) || (calibrations === null && !calibrationError)
+
+  /** A calibration the service refused with a 422 problem (too little history, a model's own
+   *  reason): at submit, or when the job's outcome is read. Named for its instrument when known. */
+  function refusalOf(error: unknown): string | null {
+    if (!(error instanceof ApiError) || error.status !== 422) return null
+    const { code, reason, instrument_id: instrumentId } = error.body
+    if (typeof code !== 'string' || typeof reason !== 'string') return null
+    const index = typeof instrumentId === 'string' ? (active?.instrumentIds.indexOf(instrumentId) ?? -1) : -1
+    const symbol = index >= 0 ? active?.instruments[index] : undefined
+    return `The ${chosen?.name} model was refused${symbol ? ` for ${symbol}` : ''}: ${reason}`
+  }
 
   async function start() {
     if (!active || !check.valid || check.paths === null || check.steps === null) return
@@ -90,7 +104,7 @@ export default function ConfigureSimulation() {
       setProblem(
         error instanceof CalibrationRefusedError
           ? `The ${chosen?.name} model was refused for ${error.symbol}: ${error.reason}`
-          : classifyError(error).message,
+          : (refusalOf(error) ?? classifyError(error).message),
       )
       setPhase('idle')
     }
@@ -105,7 +119,13 @@ export default function ConfigureSimulation() {
         breadcrumbs={[{ label: 'Simulations', to: '/simulation/runs' }, { label: 'Configure' }]}
       />
 
+      {loading && (
+        <p role="status" data-testid="configure-loading" className="text-sm text-[var(--color-text-muted)]">
+          Loading environments and calibrations…
+        </p>
+      )}
       {environmentError && <ErrorNote error={environmentError} />}
+      {calibrationError && <ErrorNote error={calibrationError} />}
       {environments !== null && !active && (
         <p role="status" className="text-sm text-[var(--color-text-secondary)]">
           There is no market environment to simulate yet. Create one first.

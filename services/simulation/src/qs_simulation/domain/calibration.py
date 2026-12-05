@@ -15,7 +15,11 @@ from typing import Literal
 import numpy as np
 import xxhash
 
-MIN_SESSIONS = 60  # fewer closes than this is refused before any model is asked (B-FR-09)
+# Observations (daily returns, or OU transitions) each fit needs: K5's floors (MIN_OBS_GBM,
+# MIN_OBS_OU, MIN_OBS_MERTON), repeated here so the service can refuse before queueing any work.
+# The calibration table's CHECK (n_obs >= 60) is the same floor. n closes give n - 1 observations.
+MIN_OBSERVATIONS: dict[str, int] = {"gbm": 60, "ou": 60, "merton": 500}
+MIN_SESSIONS = min(MIN_OBSERVATIONS.values()) + 1  # fewer closes are refused before K5 (B-FR-09)
 PRICE_SCALE = Decimal("1E-10")
 FINGERPRINT_PREFIX = "xxh3:"
 
@@ -74,15 +78,24 @@ def ordered(points: Sequence[PricePoint]) -> list[PricePoint]:
     return result
 
 
+def min_sessions(model: Model) -> int:
+    """The fewest closes a window needs for ``model``: one more than the observations it fits."""
+    return MIN_OBSERVATIONS[model] + 1
+
+
+def history_reason(sessions: int, needed: int) -> str:
+    return (
+        f"{sessions} sessions in the window; at least {needed} are needed "
+        f"({needed - 1} daily returns)"
+    )
+
+
 def check_window(points: Sequence[PricePoint]) -> list[PricePoint]:
     """The ordered window, or the reason it cannot be calibrated: too short, or a close that has no
     logarithm. Runs before any model is asked."""
     result = ordered(points)
     if len(result) < MIN_SESSIONS:
-        raise CalibrationRefused(
-            INSUFFICIENT_HISTORY,
-            f"{len(result)} sessions in the window; at least {MIN_SESSIONS} are needed",
-        )
+        raise CalibrationRefused(INSUFFICIENT_HISTORY, history_reason(len(result), MIN_SESSIONS))
     for p in result:
         if not p.adj_close.is_finite() or p.adj_close <= 0:
             raise CalibrationRefused(

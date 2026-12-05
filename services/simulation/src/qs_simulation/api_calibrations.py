@@ -6,8 +6,10 @@ Every signed-in role:                      GET  /calibrations              the s
 
 The POST only validates and queues a job (K1); the fit runs in a worker. The calibration's id is the
 job's id, so the id in the 202 is the id to poll. ``Idempotency-Key`` makes a repeat return
-the calibration already made. A window the data or the model refuses is a ``refused`` outcome with
-the reason and a 422 status inside it, not an error of the poll (DL-035).
+the calibration already made. Refusals are 422 problems with ``code`` and ``reason`` (B-FR-09,
+DL-046): a window with fewer market sessions than the model needs is refused by the POST itself
+(``insufficient_history``); a refusal only the job can find (too few bars, OU on a random walk with
+K5's reason) makes the read of that calibration answer 422 once the job has refused.
 
 """
 
@@ -20,7 +22,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from qs_simulation.calibrations import CalibrationRequest, CalibrationService
+from qs_simulation.calibrations import CalibrationRequest, CalibrationService, refusal_problem
 from qs_simulation.paging import DEFAULT_PAGE, MAX_PAGE
 from qs_simulation.ports import Calibrator
 from qs_simulation.reads import Reads
@@ -94,6 +96,39 @@ class Fit(BaseModel):
     created_at: datetime
 
 
+class RefusalProblem(BaseModel):
+    """The problem body of a refused calibration (application/problem+json)."""
+
+    type: str = Field(description="urn:quantsim:problem:<code with hyphens>")
+    title: str
+    status: Literal[422] = 422
+    detail: str
+    code: str = Field(
+        description="insufficient_history, fit_refused, invalid_prices, missing_adjusted_prices, "
+        "instrument_not_found or model_unavailable"
+    )
+    reason: str = Field(description="Why, in words; for a refused fit it is the model's own")
+    calibration_id: uuid.UUID | None = Field(
+        default=None, description="Set on the read of a refused calibration"
+    )
+    instrument_id: uuid.UUID | None = None
+    model: ModelName | None = None
+    sessions: int | None = Field(
+        default=None, description="Submit only: market sessions in the window"
+    )
+    required_sessions: int | None = Field(
+        default=None, description="Submit only: the fewest sessions the model needs"
+    )
+
+
+REFUSAL_RESPONSE: dict[int | str, dict[str, Any]] = {
+    422: {
+        "model": RefusalProblem,
+        "description": "Refused: too little history (insufficient_history) or the model's refusal",
+    }
+}
+
+
 class Refusal(BaseModel):
     http_status: Literal[422] = 422
     code: str = Field(
@@ -112,7 +147,9 @@ class CalibrationOut(BaseModel):
     created_at: datetime
     finished_at: datetime | None
     calibration: Fit | None = Field(description="Set when status is succeeded")
-    refusal: Refusal | None = Field(description="Set when status is refused")
+    refusal: Refusal | None = Field(
+        description="Kept for compatibility; a refused calibration is answered as a 422 problem"
+    )
     error: str | None = Field(description="Set when status is failed: the job could not finish")
 
 
@@ -153,7 +190,7 @@ def build_calibration_routers(
     @router.post(
         "",
         status_code=status.HTTP_202_ACCEPTED,
-        responses={401: {}, 403: {}, 409: {}, 422: {}, 501: {}, 503: {}},
+        responses={401: {}, 403: {}, 409: {}, **REFUSAL_RESPONSE, 501: {}, 503: {}},
     )
     async def create_calibration(
         body: CalibrationCreate,
@@ -221,12 +258,15 @@ def build_calibration_routers(
             items=[CalibrationOut.model_validate(i) for i in items], next_cursor=next_cursor
         )
 
-    @router.get("/{calibration_id}", responses={401: {}, 404: {}})
+    @router.get("/{calibration_id}", responses={401: {}, 404: {}, **REFUSAL_RESPONSE})
     async def get_calibration(
         calibration_id: uuid.UUID, _: Reader, session: Session
     ) -> CalibrationOut:
-        return CalibrationOut.model_validate(
-            await CalibrationService(session, queue, calibrator).get(calibration_id)
-        )
+        """The calibration at any stage; once its job has refused, a 422 problem with the code and
+        the reason."""
+        outcome = await CalibrationService(session, queue, calibrator).get(calibration_id)
+        if outcome["status"] == "refused":
+            raise refusal_problem(calibration_id, outcome["refusal"])
+        return CalibrationOut.model_validate(outcome)
 
     return [router]

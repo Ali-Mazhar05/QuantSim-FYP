@@ -9,7 +9,7 @@ import QueryProvider from '../../hooks/QueryProvider'
 import { clearSession } from '../../services/api/client'
 import type { ReplaySession } from '../../services/api/replay'
 import { account } from '../../test/fakeBackend'
-import { dayOf } from '../../test/mocks/fixtures/candles'
+import { dayOf, replayDays } from '../../test/mocks/fixtures/recorded'
 import { environments } from '../../test/mocks/fixtures/environments'
 import { MARKET, problem } from '../../test/mocks/handlers'
 import { server, setupMockServer } from '../../test/mocks/server'
@@ -82,7 +82,8 @@ describe('Replay page on the mock backend', () => {
       }),
     )
     renderPage()
-    await screen.findByText(/Session 1 \/ 100/)
+    // before a session exists the count is the recorded window's sessions (replay_ticks_2020.json)
+    await screen.findByText(new RegExp(`Session 1 / ${replayDays.length}`))
     await userEvent.click(screen.getByTestId('replay-toggle'))
     await waitFor(() => expect(screen.getByTestId('replay-toggle')).toHaveTextContent('Pause'))
     expect(calls).toEqual(['activate', `create ${JSON.stringify({ environment_id: env.id, speed: 1 })}`, 'control {"action":"play"}'])
@@ -169,7 +170,7 @@ describe('Replay page on the mock backend', () => {
       http.post(`${MARKET}/environments/${env.id}/activate`, () => problem(422, 'bars without adjusted prices: AAPL (3)', 'urn:quantsim:problem:missing-adjusted-prices')),
     )
     renderPage()
-    await screen.findByText(/Session 1 \/ 100/)
+    await screen.findByText(new RegExp(`Session 1 / ${replayDays.length}`))
     await userEvent.click(screen.getByTestId('replay-toggle'))
     expect(await screen.findByRole('alert')).toHaveTextContent('bars without adjusted prices: AAPL (3)')
     expect(screen.getByTestId('replay-toggle')).toHaveTextContent('Play')
@@ -194,5 +195,25 @@ describe('Replay page on the mock backend', () => {
     )
     renderPage()
     expect(await screen.findByRole('alert')).toHaveTextContent('The market service failed')
+  })
+
+  it('shows a failed environment read (5xx) in words', async () => {
+    server.use(http.get(`${MARKET}/environments`, () => problem(503, 'The market service is unavailable')))
+    renderPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The market service is unavailable')
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
+  })
+
+  it('shows a 403 on the session read as Not allowed', async () => {
+    server.use(http.get(`${MARKET}/replay-sessions`, () => problem(403, 'Your role may not view replays')))
+    renderPage('Viewer')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your role may not view replays')
+  })
+
+  it('draws the recorded 2020 bars of the environment (served from contracts/fixtures)', async () => {
+    renderPage()
+    expect(await screen.findByText(new RegExp(`Session 1 / ${replayDays.length}`))).toBeInTheDocument()
+    expect(replayDays[0]).toBe('2020-01-02')
+    expect(replayDays.at(-1)).toBe('2020-12-31')
   })
 })

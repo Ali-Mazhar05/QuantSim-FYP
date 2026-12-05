@@ -1,10 +1,14 @@
 import type { SimulationComponents } from '../../../services/generated'
+import { RECORDED_AAPL, RECORDED_MSFT } from './recorded'
 
 type Schemas = SimulationComponents['schemas']
 
 // Typed against the generated schema, so a renamed or removed field fails the type check here too.
-export const AAPL = '8d0aba1d-1737-59a8-8b52-846d1791226f'
-export const MSFT = '0b6d7f3a-1111-4a00-8000-000000000002'
+// No recorded calibration, run, quantile, limit or scenario answer exists in contracts/fixtures, so
+// these are hand-written; instrument ids are the recorded ones. Path ticks are recorded
+// (synthetic_ticks.json) and served by the handler.
+export const AAPL = RECORDED_AAPL
+export const MSFT = RECORDED_MSFT
 const USER = '9d1e5c7b-2222-4b00-8000-000000000001'
 
 export const gbmFit: Schemas['Fit'] = {

@@ -2,7 +2,8 @@ import type { MarketComponents } from '../../../services/generated'
 
 type Candle = MarketComponents['schemas']['CandleOut']
 
-/** `count` daily candles from 2020-01-02, one per calendar day (a fixture, not a trading calendar). */
+/** `count` daily candles from 2020-01-02, one per calendar day (a fixture, not a trading calendar).
+ *  Hand-written: served only for an instrument the recorded fixtures do not hold. */
 export function candles(count: number): { interval: 'daily'; items: Candle[] } {
   return {
     interval: 'daily',
@@ -23,6 +24,3 @@ export function candles(count: number): { interval: 'daily'; items: Candle[] } {
     }),
   }
 }
-
-/** The date of session `index` of the fixture. */
-export const dayOf = (index: number): string => candles(index + 1).items[index].session_date

@@ -10,6 +10,7 @@ import pytest
 from qs_simulation.domain.calibration import (
     INSUFFICIENT_HISTORY,
     INVALID_PRICES,
+    MIN_OBSERVATIONS,
     MIN_SESSIONS,
     CalibrationRefused,
     PricePoint,
@@ -17,6 +18,7 @@ from qs_simulation.domain.calibration import (
     input_fingerprint,
     log_prices,
     log_returns,
+    min_sessions,
     ordered,
 )
 from tests.calibration_support import make_points
@@ -70,14 +72,39 @@ def test_a_tiny_change_below_the_stored_scale_does_not_change_the_fingerprint() 
 # ---- the window checks ----
 
 
-def test_fewer_than_sixty_sessions_are_refused_with_the_count() -> None:
+@pytest.mark.parametrize("n", [59, 60])
+def test_too_few_sessions_for_sixty_returns_are_refused_with_the_count(n: int) -> None:
+    # under 60 sessions is insufficient history (B-FR-09); 60 closes are 59 returns, fewer than the
+    # 60 observations K5 fits and the table's CHECK (n_obs >= 60) stores, so they are refused alike
     with pytest.raises(CalibrationRefused) as refused:
-        check_window(make_points(MIN_SESSIONS - 1))
+        check_window(make_points(n))
     assert refused.value.code == INSUFFICIENT_HISTORY
-    assert "59 sessions" in refused.value.reason and "60" in refused.value.reason
+    assert f"{n} sessions" in refused.value.reason and "at least 61" in refused.value.reason
 
 
-def test_sixty_sessions_pass_and_come_back_in_order() -> None:
+def test_the_history_floor_matches_the_table_and_the_models() -> None:
+    assert MIN_SESSIONS == 61
+    assert {m: min_sessions(m) for m in ("gbm", "ou", "merton")} == {
+        "gbm": 61,
+        "ou": 61,
+        "merton": 501,
+    }
+    from qs_simulation.models import calibration
+
+    checks = {str(c.sqltext) for c in calibration.constraints if hasattr(c, "sqltext")}
+    assert f"n_obs >= {MIN_SESSIONS - 1}" in checks
+
+
+def test_the_floors_are_k5s_own() -> None:
+    k5 = pytest.importorskip("qs_quant.calibration")
+    assert MIN_OBSERVATIONS == {
+        "gbm": k5.MIN_OBS_GBM,
+        "ou": k5.MIN_OBS_OU,
+        "merton": k5.MIN_OBS_MERTON,
+    }
+
+
+def test_sixty_one_sessions_pass_and_come_back_in_order() -> None:
     points = make_points(MIN_SESSIONS)
     shuffled = points[::-1]
     assert check_window(shuffled) == points
