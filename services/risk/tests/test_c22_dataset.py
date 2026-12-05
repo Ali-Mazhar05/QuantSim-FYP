@@ -141,7 +141,8 @@ def test_the_script_writes_the_committed_file(
 ) -> None:
     out = tmp_path / "QSFLT.json"
     assert main(["--out", str(out)]) == 0
-    assert out.read_bytes() == OUT.read_bytes()
+    # a Windows checkout (core.autocrlf) may hold the committed file with CRLF endings
+    assert out.read_bytes() == OUT.read_bytes().replace(b"\r\n", b"\n")
     days = session_days()
     assert capsys.readouterr().out.strip() == days[-1].isoformat()
     assert len(days) == 600 and days[0] == date(2022, 1, 3)
