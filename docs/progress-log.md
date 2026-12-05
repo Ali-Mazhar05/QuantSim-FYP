@@ -4,6 +4,28 @@ A dated record of what was delivered, decided and found, newest first. Task ids 
 to [iteration-plan.md](iteration-plan.md). Every entry links to the evidence in the
 repository or in Jenkins.
 
+## 2026-12-05
+
+**Delivered (Iteration 2, Lane C), each through `lane/c-quant` into `develop` and verified on DEV:**
+
+- **Task 2 (#231, #232, build 139):** the risk image with the TDA library.
+- **Task 3 (#233, #234, build 140):** the TDA maths core.
+- **Task 4 (#235, #236, build 141):** `risk_db`.
+- **Task 5 (#238, #239, build 144):** the DEV data coverage report; 40 of 40 names pass.
+- **Task 6 (#240, #241, build 145):** the TDA job and submit.
+- **Task 7 (#242, #243, build 146):** the read API and role matrix.
+- **Task 8 (#244, #245, build 147):** transitions and event contracts.
+- **Task 10 (#246, #247, build 148):** the risk live check on every DEV deploy.
+- **Task 11 (#248, #249, build 149):** the TDA page on the risk API.
+- **Task 11b (#250, #251, builds 150 and 151):** the TDA step in the DEV gate.
+- **Task 12 (#252, #253, build 152):** the TDA validation study.
+- **Task 13 (#254, #255, build 153):** the C22 dataset and comparison. Ali's DEV and TEST runs are
+  to come.
+- **Task 14 (#256, #257, build 154):** the performance study. The host line is to come.
+- **Tasks 15 and 16:** the Lane C chapter (`docs/report/lane-c.md`) and the report assembly
+  (`docs/report/iteration2-report.md`, `docs/diagrams/engine-sequence.md`,
+  `docs/diagrams/job-states.md`). Each lists its remaining gaps at the end.
+
 ## 2026-12-01
 
 - K5 and K6 (C-FR-01 to 06) built by Ali (#145, #154) to unblock Lanes A and B; Lane C keeps the rest.
