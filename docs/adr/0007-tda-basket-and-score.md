@@ -117,6 +117,8 @@ LOW. The plan's "fewer than 30 prior windows" (its decision D11) is the second c
 
 Reason: windows are the unit the score is computed on, so 252 sessions of history become `ceil(252 / step)` windows. A null with a reason is never mistaken for a low score (C-FR-13), and clipping z avoids overflow (C-NFR-02).
 
+**Amendment (Lane C), 2026-12-05.** The second condition is fewer than `max(2, min(30, M))` non-skipped earlier windows, as the code has always had it: the sample standard deviation needs two values. This only matters at a step of 252 or more, where M is 1 and every score is therefore null with `"insufficient history"`.
+
 ### D7 · Transition
 
 For each non-skipped window whose previous window is also non-skipped:
@@ -158,6 +160,8 @@ handled by the read side: an analysis that is `queued` or `running` while its K1
 request.
 
 Reason: a permanent error would fail again on every retry, while a transient one may clear. Either way the user sees why the analysis failed (C-NFR-11).
+
+**Amendment (Lane C), 2026-12-05.** Two more failures are permanent. A range that holds no window, because the instruments share fewer sessions in it than the window length, fails with `"no correlation windows: ..."` instead of succeeding with nothing stored. A resumed analysis whose stored windows differ from the windows fetched again, in their dates or C4 fingerprint (D9), fails with `"the market's correlations changed after <n> windows were stored ..."`; finishing it would mix two versions of the market's data in one analysis. Any other error on the last attempt fails the analysis with `"failed after <n> attempts: <error>"`.
 
 ## Consequences
 
