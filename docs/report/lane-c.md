@@ -148,18 +148,23 @@ trading and simulation.
   - The worker fetches the windows, then stores each one **in one transaction**: the window row
     with its dropped assets or skipped reason, the distance matrix, the persistence pairs, the
     Betti curves, the landscape and norms, the score, and the transition with its flag.
-  - A crashed job resumes at the first window not yet stored.
+  - A crashed job resumes at the first window not yet stored. It first checks that each stored
+    window's dates and C4 fingerprint equal those fetched again, and fails the analysis if the
+    market's data changed in between, so one analysis never mixes two versions of the data (#262).
   - The end of the analysis and its `tda.completed` outbox event commit together. A flagged window
     also writes a `regime.transition` event, in that window's transaction. Both events have JSON
     schemas in `contracts/events/`, with samples.
-  - A request C4 refuses for good fails the analysis with C4's reason. Anything else is retried by
-    K1, and the last attempt records why it failed (ADR 07 D10).
+  - A request C4 refuses for good fails the analysis with C4's reason, and so does a range that
+    holds no window. Anything else is retried by K1, and the last attempt records why it failed
+    (ADR 07 D10 and its amendment).
 - **`risk_db`.** Beside the kit's `job`, `outbox` and `processed_events` tables, it has eight
   TDA tables: `tda_analysis`, `tda_window`, `distance_matrix`,
   `persistence_diagram`, `betti_sequence`, `persistence_landscape`, `topological_risk_score` and
   `regime_transition`.
   - CHECK constraints guard the rules, for example `tda_analysis_basket_size` for 8 to 40
-    instruments, and the score range.
+    instruments, and the score range. The score's rule also requires a score or a reason in every
+    row (`score IS NOT NULL` in its check): as specified, the database would have accepted a row
+    with neither.
   - `ci/scripts/migration-check.sh risk` applies the migration up, down and up again.
   - The ERD is generated from the table definitions into `docs/diagrams/risk_db.md`, and
     `tests/test_erd.py` fails when it is stale.
@@ -178,6 +183,14 @@ trading and simulation.
   - Viewers can open the page but get no start control.
   - Stage 1 shows the basket and the dropped assets, not returns, because every number shown must
     come from a stored row (ADR 07).
+
+| The page on DEV (8 names, window 12, stage 1) | The prototype |
+|---|---|
+| ![The TDA Analysis page on DEV](figures/tda-page-dev-returns.png) | ![The prototype's TDA Analysis page](../presentation/screenshots/28-flow-13-tda-returns.png) |
+
+*The TDA Analysis page on DEV, 5 Dec 2026, beside the prototype's (C-NFR-15). The layout is the
+prototype's; the analysis and window pickers and "New Analysis" are the ADR 06 amendment's
+additions.*
 
 ## 6. How the work is gated
 
@@ -200,8 +213,8 @@ trading and simulation.
     artifacts, and times 30 artifact reads, 30 score reads and 30 submits against the C-NFR-06
     limits.
 
-  A failure in either fails the deploy, so `quantsim/dev-verified` is not set. Builds 148 to 154
-  each ran the live check and were verified; builds 150 to 154 also ran the TDA page step.
+  A failure in either fails the deploy, so `quantsim/dev-verified` is not set. Builds 148 to 156
+  each ran the live check and were verified; builds 150 to 156 also ran the TDA page step.
 
 ## 7. Requirements traceability
 
@@ -225,16 +238,16 @@ Path conventions:
 | C-FR-04 | Fits never raise on bad data | Implemented (Ali, #154) | `calibration/test_robustness.py::test_gbm_never_raises`, `::test_ou_never_raises`, `::test_merton_never_raises`, `::test_finite_but_wild_returns_give_a_fit_or_a_refusal` (Hypothesis) |
 | C-FR-05 | Return, volatility, Sharpe, max drawdown, turnover | Implemented (Ali, #145) | `test_performance.py` (each `..._matches_exact...` against `tests/reference.py` and `fixtures/metrics_fixture.json`); `properties/test_metric_properties.py::test_scaling_by_ten_is_invariant_within_rounding`, `::test_max_drawdown_is_in_unit_interval_and_zero_when_sorted` (200 examples each); live: trading stores K6 metrics for every run (A-FR-14, #147) |
 | C-FR-06 | VaR and CVaR | Implemented (Ali, #145) | `test_risk.py::test_var_cvar_match_exact`, `::test_fewer_than_twenty_returns_is_refused`; `properties/test_metric_properties.py::test_cvar_is_at_least_var`; live: every Monte Carlo run stores VaR95 and CVaR95 from K6 (B-FR-13, #186) |
-| C-FR-07 | Correlations become a valid distance; undefined assets dropped and recorded | Implemented (#233, #240) | `tda/test_distance.py::test_the_distance_is_a_metric` (200 examples), `::test_a_constant_asset_is_dropped_with_its_reason`, `::test_fewer_than_8_assets_skip_the_window_with_a_reason`; `test_tda_job.py::test_every_window_stores_every_stage` (stored `dropped`); live: the risk live check's `evidence:` line on every DEV deploy since build 148. <needs: the windows and skipped counts from the `evidence:` line of a develop build log, for example build 154> |
+| C-FR-07 | Correlations become a valid distance; undefined assets dropped and recorded | Implemented (#233, #240) | `tda/test_distance.py::test_the_distance_is_a_metric` (200 examples), `::test_a_constant_asset_is_dropped_with_its_reason`, `::test_fewer_than_8_assets_skip_the_window_with_a_reason`; `test_tda_job.py::test_every_window_stores_every_stage` (stored `dropped`); live: the risk live check's `evidence:` line on every DEV deploy since build 148; build 155: `analysis 8c3e1c99-0553-4ebd-8699-051c98acd715, windows 62, skipped 0` |
 | C-FR-08 | Vietoris–Rips persistence H0 and H1 per window | Implemented (#231, #233) | `test_tda_library.py::test_a_unit_square_has_one_h1_bar_born_at_1_dying_at_root_2`; `tda/test_persistence.py::test_a_circle_has_one_long_h1_bar`, `::test_two_clusters_give_beta0_of_2_at_the_gap_scale` |
 | C-FR-09 | Order invariance and stability | Implemented (#233) | `tda/test_persistence.py::test_reordering_assets_gives_an_identical_diagram`, `::test_bottleneck_distance_is_at_most_the_perturbation` (200 examples each) |
 | C-FR-10 | Betti curves and landscapes k = 1..5 with L1, L2 | Implemented (#233) | `tda/test_betti.py::test_betti_counts_match_a_hand_checked_diagram`; `tda/test_landscape.py::test_landscape_levels_match_hand_values`, `::test_norms_of_a_single_pair_match_closed_forms`, `::test_fast_landscape_equals_the_reference` |
 | C-FR-11 | Analysis on a basket of 8 to the cap (40, ADR 07) | Implemented (#235, #240). The guide's cap of 250 and the plan's "251 → 422" became 40 and "41 → 422" by ADR 07 D1 | `test_schema.py::test_a_basket_of_7_is_refused_by_the_database`, `::test_a_basket_of_41_is_refused_by_the_database` (the error names `tda_analysis_basket_size`); `test_api_analyses.py::test_a_basket_of_7_is_refused_with_422`, `::test_a_basket_of_41_is_refused_with_422` |
-| C-FR-12 | Batched correlations; every stage persisted per window | Implemented (#240). Chunked calls in place of one batched call (ADR 07 D2) | `test_tda_job.py::test_every_window_stores_every_stage`; `test_market_correlations.py::test_batches_equal_one_unlimited_call`, `::test_a_request_too_large_shrinks_the_chunk_and_retries`; live: 10 analyses of 40 names, 2015-01-02 to 2026-06-30, 60/5, 566 windows each, 13.3 s median and 14.4 s p95 from submit to succeeded, build 153 (`docs/report/performance.md`; last analysis `9a69e8e4-20d9-443b-94c5-d09ff2539b7d`) |
+| C-FR-12 | Batched correlations; every stage persisted per window | Implemented (#240). Chunked calls in place of one batched call (ADR 07 D2) | `test_tda_job.py::test_every_window_stores_every_stage`; `test_market_correlations.py::test_batches_equal_one_unlimited_call`, `::test_a_request_too_large_shrinks_the_chunk_and_retries`; live: 10 analyses of 40 names, 2015-01-02 to 2026-06-30, 60/5, 566 windows each, 13.3 s median and 14.4 s p95 from submit to succeeded, build 153 (`docs/report/performance.md`; last analysis `9a69e8e4-20d9-443b-94c5-d09ff2539b7d`: succeeded, 566 windows, 0 skipped, 50 flagged, read from DEV on 5 Dec 2026) |
 | C-FR-13 | Score 0..100 or null with reason; identical reruns | Implemented (#233, #235, #240) | `tda/test_score.py::test_short_history_gives_null_with_a_reason`, `::test_scores_lie_between_0_and_100`, `::test_no_variation_gives_null_with_a_reason`, `::test_step_10_scores_once_26_windows_exist`, `::test_skipped_windows_keep_their_reason`; `test_tda_job.py::test_a_rerun_stores_identical_rows`; `test_schema.py::test_the_database_refuses_the_bad_row_and_names_the_rule` |
 | C-FR-14 | Transitions flagged at mean + 2σ; event published | Implemented (#233, #244) | `tda/test_transition.py::test_no_flag_in_the_first_52_windows`, `::test_a_planted_change_is_flagged_within_2_windows`; `test_tda_job.py::test_a_planted_regime_change_is_flagged_within_2_windows` (one `regime.transition` outbox row); `test_events.py::test_samples_match_the_schemas`, `::test_the_payloads_the_job_writes_match_the_schemas` |
 | C-FR-15 | Everything readable through the API; role checks; artifacts under 800 ms | Implemented (#242) | `test_api_roles.py::test_every_route_has_the_expected_status_per_role`; `test_api_reads.py` (10 tests: artifacts equal what the job stored, 404, 409, paging); `test_openapi_export.py::test_the_committed_openapi_document_matches_the_api`; live: artifact reads p95 307 ms (n = 30, build 153, `performance.md`); the risk live check on every DEV deploy since build 148 |
-| C-FR-16 | Seven stages from stored artifacts; viewers read only | Implemented (#248, #250) | `frontend/src/pages/tda/TdaAnalysis.test.tsx` (13 tests: each stage shows the artifact the server sent; "a viewer can open the page and has no start control"; loading, empty, running, failed, data, skipped-window, error and 403 states); `frontend/src/demo/permissions.test.ts` ("lets a viewer open the TDA page, which hides the start form without run_tda"); `frontend/e2e/dev-smoke/lane-c-tda.spec.ts` in the DEV gate, builds 150 to 154 |
+| C-FR-16 | Seven stages from stored artifacts; viewers read only | Implemented (#248, #250) | `frontend/src/pages/tda/TdaAnalysis.test.tsx` (13 tests: each stage shows the artifact the server sent; "a viewer can open the page and has no start control"; loading, empty, running, failed, data, skipped-window, error and 403 states); `frontend/src/demo/permissions.test.ts` ("lets a viewer open the TDA page, which hides the start form without run_tda"); `frontend/e2e/dev-smoke/lane-c-tda.spec.ts` in the DEV gate, builds 150 to 156 |
 | C-FR-17 | Validation study | Implemented (#252): sensitivity, basket bootstrap, event study and both null models; nothing cut | `docs/report/tda-validation.md` from `services/risk/studies/tda_validation.py` (section 9); `test_validation_study.py::test_the_reduced_study_runs` |
 | C-FR-18 | 40 names (2015–2026) and 5 demo names (2019–2024) with prices | Partial: DEV done (#238); TEST is Ali's run. The 5 demo names are among the 40 and inside the range | `docs/report/data-coverage-dev.md` (3 Dec 2026): 40 of 40 names pass, 115,560 of 115,560 expected XNYS sessions present (100.00%), no missing adjusted close, no duplicate; `test_coverage_report.py` (8 tests). <needs: `docs/report/data-coverage-test.md`, from Ali's `coverage_report.py --env test` run> |
 | C-FR-19 | Demo accounts on TEST with the right roles | Partial. A design change: `test.admin`, `test.quant`, `test.analyst` and `test.viewer` are created by the platform's `seed-test-users` on every DEV and TEST deploy, not through the admin API. The password lives only in the encrypted secrets | <needs: Ali's sign-in as each `test.*` account on TEST, and the role and capabilities each gets from `GET /api/platform/auth/me`> |
@@ -256,38 +269,38 @@ Path conventions:
 | C-NFR-08 | mypy strict; ≥ 95% coverage on qs_quant and domain/tda; formula docstrings | Implemented | `fail_under = 95` in `libs/qs_quant/pyproject.toml` and, for `*/qs_risk/domain/*`, in `services/risk/pyproject.toml`; `qs_risk/domain` at 100% (193 statements, preflight of #256); qs_quant at 98.33% (359 statements, 6 not run; `ci/scripts/python-ci.sh libs/qs_quant`, 113 passed, 5 Dec 2026); mypy `--strict` clean in both |
 | C-NFR-09 | Version and input fingerprint on every calibration and analysis | Implemented: calibrations by Afnan (`qs_quant_version` in simulation, #181); analyses #240 | `test_tda_job.py::test_versions_and_fingerprints_are_recorded` (`tda_code_version`, `qs_quant_version`, C4's fingerprint per window) |
 | C-NFR-10 | Basket capped by API and database | Implemented (#235, #240) | The C-FR-11 tests (7 and 41) |
-| C-NFR-11 | Idempotent submit; outbox with state; bounded correlation fetch | Implemented (#240) | `test_api_analyses.py::test_the_same_idempotency_key_returns_the_first_answer`, `::test_a_missing_idempotency_key_is_refused_with_422`; `test_tda_job.py::test_completion_writes_one_tda_completed_event_in_the_same_transaction`, `::test_a_market_answering_503_on_every_attempt_fails_the_analysis_with_a_reason`, `::test_a_job_failed_by_k1_shows_the_analysis_as_failed`; `test_market_correlations.py::test_batches_equal_one_unlimited_call` |
+| C-NFR-11 | Idempotent submit; outbox with state; bounded correlation fetch | Implemented (#240, #262) | `test_api_analyses.py::test_the_same_idempotency_key_returns_the_first_answer`, `::test_a_missing_idempotency_key_is_refused_with_422`; `test_tda_job.py::test_completion_writes_one_tda_completed_event_in_the_same_transaction`, `::test_a_market_answering_503_on_every_attempt_fails_the_analysis_with_a_reason`, `::test_a_job_failed_by_k1_shows_the_analysis_as_failed`, `::test_a_resume_after_the_market_data_changed_fails_instead_of_mixing_two_versions`, `::test_a_range_shorter_than_one_window_fails_the_analysis_with_a_reason`, `::test_an_unexpected_error_on_every_attempt_fails_the_analysis_with_its_type`; `test_market_correlations.py::test_batches_equal_one_unlimited_call` |
 | C-NFR-12 | Role matrix per route; viewer cannot create; `risk` role reaches only `risk_db`; credentials only in encrypted secrets; secret scan | Implemented (#242; secret scan by Ali, #226) | `test_api_roles.py::test_every_route_has_the_expected_status_per_role`; `db/test_database_isolation_db.py::test_each_service_role_reaches_only_its_own_database`; credentials only in `deploy/secrets/*.enc.env` (SOPS); the "Secret scan" stage (`ci/scripts/secret-scan.sh`) on every pull request |
-| C-NFR-13 | Risk image with the TDA library builds on Jenkins | Implemented (#231). giotto-ph is used, and persim only in tests; numba is not used (ADR 07 D4) | Build 139 (#232) built and deployed the image; `/api/risk/health` answers 200 on DEV (build 154, content hash `a29240a7ad17`, checked 5 Dec 2026) |
+| C-NFR-13 | Risk image with the TDA library builds on Jenkins | Implemented (#231). giotto-ph is used, and persim only in tests; numba is not used (ADR 07 D4) | Build 139 (#232) built and deployed the image; `/api/risk/health` answers 200 on DEV (build 156, content hash `db9f38d08846`, checked 5 Dec 2026) |
 | C-NFR-14 | Every estimate with uncertainty and n | Implemented for every study | `k5-recovery.md` (coverage, mean SE, 50 replications); `tda-validation.md` (moving-block bootstrap intervals, permutation p-values, n for every figure); `performance.md` (bootstrap interval of each p95, n) |
-| C-NFR-15 | Page states; layout unchanged | Partial: the states are tested; the screenshot is missing | `TdaAnalysis.test.tsx` (loading, empty with and without `run_tda`, running, failed, data, skipped window, error, 403); the prototype layout is kept, apart from the four additions of the ADR 06 amendment. <needs: a screenshot of the TDA Analysis page on DEV beside the prototype's, in `docs/report/figures/`> |
+| C-NFR-15 | Page states; layout unchanged | Implemented (#248) | `TdaAnalysis.test.tsx` (loading, empty with and without `run_tda`, running, failed, data, skipped window, error, 403); the prototype layout is kept, apart from the four additions of the ADR 06 amendment: the DEV screenshot beside the prototype's in section 5 (`docs/report/figures/tda-page-dev-returns.png`, 5 Dec 2026) |
 
 ### 7.3 Summary
 
 | | Implemented | Partial | Pending | Total |
 |---|---|---|---|---|
 | C-FR | 17 | 5 | 0 | 22 |
-| C-NFR | 14 | 1 | 0 | 15 |
+| C-NFR | 15 | 0 | 0 | 15 |
 
-Partial: C-FR-18, 19, 20, 21 and 22, and C-NFR-15, each for the reason in its row.
+Partial: C-FR-18, 19, 20, 21 and 22, each for the reason in its row.
 
 ## 8. Test results
 
 ### 8.1 Counts per level
 
-**Risk service.** The counts are cases as pytest collects them, from the preflight of #256 on
-5 Dec 2026: 193 passed and 1 skipped, in 3 min 32 s.
+**Risk service.** The counts are cases as pytest collects them, from the preflight of #262 on
+5 Dec 2026: 196 passed and 1 skipped, in 3 min 8 s.
 
 | Level | Files | Cases | What it covers |
 |---|---|---|---|
 | Unit: TDA maths | `tda/` (8), `test_tda_library.py` | 46 | Distance, persistence, Betti, landscapes, score, transitions, the pipeline, the timing, the library's toy shapes and purity |
 | Property (Hypothesis, 200 examples each) | `tda/` | 6 | Metric axioms, order invariance, stability, fast against reference Betti and landscapes, score range |
-| Database (TimescaleDB) | `test_schema.py`, `test_tda_job.py`, `db/test_database_isolation_db.py` | 49 | 38 schema cases: the models match the migrations, every constraint has a refusal test that names its rule, baskets of 7 and 41 are refused and 8 and 40 accepted, deletes cascade, and the scores table is a hypertable. 9 job cases: every stage stored, rerun identical, planted change flagged, failures. Database isolation |
+| Database (TimescaleDB) | `test_schema.py`, `test_tda_job.py`, `db/test_database_isolation_db.py` | 52 | 38 schema cases: the models match the migrations, every constraint has a refusal test that names its rule, baskets of 7 and 41 are refused and 8 and 40 accepted, deletes cascade, and the scores table is a hypertable. 12 job cases: every stage stored, rerun identical, resume, planted change flagged, and the failures, including a resume after the market's data changed and a range with no window. Database isolation |
 | API (on a real database) | `test_api_analyses.py`, `test_api_reads.py`, `test_api_roles.py`, `test_openapi_export.py`, `test_dependency_scope.py` | 26 | Submit, idempotency, basket limits, reads equal the stored rows, paging, 404 and 409, role matrix, the committed OpenAPI document |
 | Contract and events | `contract/test_c4_contract.py`, `test_events.py` | 4 | The fields read from C4 are in the market's contract; event samples and job payloads match the schemas |
 | Adapters and service | `test_market_correlations.py`, `test_composition.py`, `test_service.py`, `test_erd.py` | 23 | Chunked fetching against a fake C4 with the real limits, wiring, health, embedded worker, the ERD |
 | Studies and scripts | `test_c22_dataset.py`, `test_coverage_report.py`, `test_performance_study.py`, `test_validation_fetch.py`, `test_validation_study.py` | 40 | C22 dataset and comparison (1 skipped until `expected-report.json` is committed), coverage report, performance study, validation study |
-| **Total** | **29 files** | **194** | |
+| **Total** | **29 files** | **197** | |
 
 **Elsewhere:**
 
@@ -495,8 +508,48 @@ Lane C rows, from the merged pull requests (to be confirmed by Ali before submis
 
 ## 15. Tool use disclosure
 
-<needs: Hamza's tool use disclosure: which assistants or tools were used, for which tasks, and how
-their output was checked (file 09, section 4)>
+**Tool.** Claude Code, Anthropic's coding assistant, used in VS Code as an assistant for Lane C.
+
+**Hamza's work: the design.** Hamza designed Lane C and wrote its specification, the Lane C handoff pack:
+- the implementation plan and the order of its tasks;
+- the decisions recorded in ADR 07 and ADR 10, and the ADR 06 amendment. These cover the basket, the distance, the persistence and landscape settings, the score and transition rules, the chunked correlation fetch and the failure handling;
+- the task prompts, with each task's steps, its done-check and the tests it must have;
+- the map from each requirement to its proof;
+- the page rules, and the data and operations steps.
+
+**The assistant's work: implementing the specification.** Hamza gave it one task at a time, with that task's prompt. For each task it:
+- assisted with the code to the specification;
+- assisted with the tests the prompt named;
+- ran the project's check scripts locally;
+- reviewed the commit messages and pull-request descriptions;
+- drafted this chapter and the report assembly from the evidence.
+
+When the repository contradicted the specification, it stopped and reported this, and Hamza decided.
+
+It made two small additions of its own, both stated in this chapter:
+- the database rule that a score row holds a score or a reason (`score IS NOT NULL` in the score check);
+- the score's two-value minimum history (ADR 07 D6 amendment).
+
+**The assistant's fixes on top of the specification.** At the end it reviewed the whole lane against the plan. The review found three faults, which it fixed in #262:
+- a resumed analysis now fails if the market's data changed between attempts;
+- a range shorter than one window now fails with a reason instead of succeeding with nothing stored;
+- the last-attempt failure path now has a test.
+
+ADR 07 records two amendments: one for these failure rules, and one stating a minimum-history rule the score's code already had.
+
+**What it never did:**
+- It never saw a password or a secret. Hamza typed every password into his own terminal, and the encrypted secrets were never opened.
+- It never committed, pushed, merged or promoted without Hamza's explicit approval.
+- It did not write any of the figures in this chapter. Every one comes from a test, a Jenkins build log, a study report or a reading from DEV that Hamza ran himself, and any number that wasn't available was marked as a gap rather than guessed.
+
+**How its output was checked:**
+- **Tests:** every change passed the lane's local checks (ruff, mypy, pytest with the 95% coverage gate on `domain/`), the Jenkins pull-request build, and the `develop` build's DEV gate. That gate is the smoke test, the Playwright gate including the TDA page, and the risk live check, and it ends in `quantsim/dev-verified`.
+- **The maths:**
+  - property tests with 200 examples each;
+  - shapes with known answers: `test_a_circle_has_one_long_h1_bar`;
+  - the stability bound: `test_bottleneck_distance_is_at_most_the_perturbation`;
+  - the validation study (section 9).
+- **The plan:** each pull request stated its task's done-check from the plan and the evidence for it, and Hamza approved every merge.
 
 ## References
 
@@ -523,15 +576,11 @@ their output was checked (file 09, section 4)>
 
 Every `<needs: ...>` above, in one list:
 
-1. **C-FR-07:** the windows and skipped counts from the risk live check's `evidence:` line in a
-   develop build log (for example build 154). The Jenkins log needs a sign-in.
-2. **C-FR-18 and section 10:** `docs/report/data-coverage-test.md`, from Ali's
+1. **C-FR-18 and section 10:** `docs/report/data-coverage-test.md`, from Ali's
    `coverage_report.py --env test` run.
-3. **C-FR-19:** Ali's sign-in as each `test.*` account on TEST, with the role and capabilities from
+2. **C-FR-19:** Ali's sign-in as each `test.*` account on TEST, with the role and capabilities from
    `GET /api/platform/auth/me`.
-4. **C-FR-20 and section 10:** `contracts/fixtures/c22/expected-report.json`, from Ali's DEV run.
-5. **C-FR-20 and section 10:** Ali's TEST run id, its date and the comparison's "0 differences".
-6. **C-FR-21 and section 11:** the lab PC's CPU, cores, RAM and OS. Then
+3. **C-FR-20 and section 10:** `contracts/fixtures/c22/expected-report.json`, from Ali's DEV run.
+4. **C-FR-20 and section 10:** Ali's TEST run id, its date and the comparison's "0 differences".
+5. **C-FR-21 and section 11:** the lab PC's CPU, cores, RAM and OS. Then
    `python -m studies.performance --render-only` rewrites the host line with no new measurement.
-7. **C-NFR-15:** a screenshot of the TDA Analysis page on DEV beside the prototype's.
-8. **Section 15:** the tool use disclosure.
