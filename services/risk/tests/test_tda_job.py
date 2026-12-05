@@ -1,7 +1,8 @@
 """The TDA job on a real database (C-FR-12, C-FR-13, C-FR-14, C-NFR-03, C-NFR-09, C-NFR-11):
-every stage of every window is stored, reruns are identical, a crash resumes where it stopped,
-versions and fingerprints are recorded, a planted regime change is flagged, completion is
-announced in the same transaction, and failures end with a reason (ADR 07 D10)."""
+every stage of every window is stored, reruns are identical, a crash resumes where it stopped
+unless the market's data changed meanwhile, versions and fingerprints are recorded, a planted
+regime change is flagged, completion is announced in the same transaction, and failures end
+with a reason (ADR 07 D10), including a range that holds no window."""
 
 import importlib.metadata
 import uuid
@@ -360,6 +361,94 @@ async def test_a_planted_regime_change_is_flagged_within_2_windows(
         a=str(analysis_id),
     )
     assert completed[0].payload["data"]["flagged"] == 1
+
+
+async def test_a_resume_after_the_market_data_changed_fails_instead_of_mixing_two_versions(
+    world: World, tmp_path: Path
+) -> None:
+    analysis_id, _ = await new_analysis(world)
+
+    async def crash_after_window_5(progress: float) -> None:
+        if round(progress * N_WINDOWS) == 6:  # windows 0 to 5 are stored
+            raise RuntimeError("the worker died")
+
+    handler = make_handler(world.database, world.source, world.settings.job_max_attempts)
+    with pytest.raises(RuntimeError, match="the worker died"):
+        await handler(as_job(analysis_id, attempt=1), crash_after_window_5)
+    before = await stored(world, analysis_id)
+    # The same dates with other values, and fewer windows: every fingerprint differs
+    changed = make_correlation_file(tmp_path / "changed.json", N_ASSETS, 70, seed=12)
+    retry = make_handler(
+        world.database, FileCorrelationSource(changed), world.settings.job_max_attempts
+    )
+
+    result = await retry(as_job(analysis_id, attempt=2), no_report)
+
+    reason = (
+        "the market's correlations changed after 6 windows were stored (window 0 differs);"
+        " start a new analysis"
+    )
+    assert result == {"status": "failed", "reason": reason}
+    row = await analysis(world, analysis_id)
+    assert (row.status, row.failure_reason) == ("failed", reason)
+    assert row.windows_total == N_WINDOWS  # the changed fetch's total was not kept
+    assert await stored(world, analysis_id) == before  # nothing from the changed data
+    completed = await rows(
+        world,
+        "SELECT 1 FROM outbox WHERE message_key = :a AND event_type = 'tda.completed'",
+        a=str(analysis_id),
+    )
+    assert completed == []
+
+
+async def test_a_range_shorter_than_one_window_fails_the_analysis_with_a_reason(
+    world: World,
+) -> None:
+    analysis_id, _ = await new_analysis(world)
+    async with world.database.transaction() as session:
+        await session.execute(
+            update(tda_analysis)
+            .where(tda_analysis.c.id == analysis_id)
+            .values(start_date=date(2015, 1, 2), end_date=date(2015, 2, 27))  # 39 sessions
+        )
+
+    result = await run(world, analysis_id)
+
+    reason = "no correlation windows: the range holds fewer than 60 sessions the instruments share"
+    assert result == {"status": "failed", "reason": reason}
+    row = await analysis(world, analysis_id)
+    assert (row.status, row.failure_reason) == ("failed", reason)
+    assert row.finished_at is not None
+    assert await stored(world, analysis_id) == []
+    completed = await rows(
+        world,
+        "SELECT 1 FROM outbox WHERE message_key = :a AND event_type = 'tda.completed'",
+        a=str(analysis_id),
+    )
+    assert completed == []
+
+
+async def test_an_unexpected_error_on_every_attempt_fails_the_analysis_with_its_type(
+    world: World,
+) -> None:
+    async def broken(progress: float) -> None:
+        raise RuntimeError("disk full")
+
+    handler = make_handler(world.database, world.source, max_attempts=3)
+    analysis_id, _ = await new_analysis(world)
+
+    for attempt in (1, 2, 3):  # as K1 would run it
+        with pytest.raises(RuntimeError, match="disk full"):
+            await handler(as_job(analysis_id, attempt), broken)
+        row = await analysis(world, analysis_id)
+        if attempt < 3:
+            assert (row.status, row.failure_reason) == ("running", None)
+
+    assert (row.status, row.failure_reason) == (
+        "failed",
+        "failed after 3 attempts: RuntimeError: disk full",
+    )
+    assert row.finished_at is not None
 
 
 class Token:
