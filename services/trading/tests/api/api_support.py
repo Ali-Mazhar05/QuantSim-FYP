@@ -41,7 +41,8 @@ from qs_trading.api_store import (
 )
 from qs_trading.engine.core import RunSpec
 from qs_trading.engine.runner import MemorySink, run_portfolio
-from qs_trading.jobs import engine_run_key
+from qs_trading.ensemble import NotASimulation, PathOutcome
+from qs_trading.jobs import engine_ensemble_key, engine_run_key
 from qs_trading.main import build_app
 from qs_trading.metrics import QUANT_METRICS, MetricsCalculator, RunFigures
 from qs_trading.ports.market_environment import EnvironmentRef
@@ -57,6 +58,8 @@ from qs_trading.projections import (
 from qs_trading.projections.rebuild import ChainBroken, RebuildResult, rebuild_projection
 from qs_trading.schemas import (
     ChainReportOut,
+    EnsembleAccepted,
+    EnsembleSummaryOut,
     EventOut,
     FillOut,
     HoldingChangeOut,
@@ -142,6 +145,9 @@ class FakeStore:
     # The stored log and the stored projection rows of a portfolio that has run
     stored_logs: dict[uuid.UUID, list[StoredEvent]] = field(default_factory=dict)
     projections: dict[uuid.UUID, Projection] = field(default_factory=dict)
+    # Ensembles by their job idempotency key, and the stored outcomes of each
+    ensembles: dict[str, EnsembleSummaryOut] = field(default_factory=dict)
+    ensemble_paths: dict[uuid.UUID, list[PathOutcome]] = field(default_factory=dict)
 
     async def list_strategies(self) -> list[StrategyOut]:
         return list(reversed(self.strategies.values()))
@@ -237,6 +243,63 @@ class FakeStore:
             status=existing.status,
             created=created,
         )
+
+    async def submit_ensemble(
+        self,
+        portfolio_id: uuid.UUID,
+        paths: int,
+        *,
+        owner_id: uuid.UUID,
+        idempotency_key: str | None,
+    ) -> EnsembleAccepted:
+        key = engine_ensemble_key(portfolio_id, paths, idempotency_key)
+        existing = self.ensembles.get(key)
+        created = existing is None
+        if existing is None:
+            bound = self.portfolios[portfolio_id]
+            if bound.env_type != "simulation" or bound.simulation_run_id is None:
+                raise NotASimulation(f"portfolio {portfolio_id} runs on a replay")
+            existing = EnsembleSummaryOut(
+                id=uuid.uuid4(),
+                portfolio_id=portfolio_id,
+                job_id=uuid.uuid4(),
+                simulation_run_id=bound.simulation_run_id,
+                paths=paths,
+                initial_capital=bound.initial_capital,
+                owner_id=owner_id,
+                status="queued",
+                progress=0.0,
+                error=None,
+                created_at=_now(),
+                completed_at=None,
+                mean_return=None,
+                median_return=None,
+                min_return=None,
+                max_return=None,
+                p_loss=None,
+                var_95=None,
+                cvar_95=None,
+                distribution_hash=None,
+            )
+            self.ensembles[key] = existing
+        return EnsembleAccepted(
+            ensemble_id=existing.id,
+            job_id=existing.job_id,
+            portfolio_id=portfolio_id,
+            status=existing.status,
+            created=created,
+        )
+
+    async def list_ensembles(self, portfolio_id: uuid.UUID) -> list[EnsembleSummaryOut]:
+        return [e for e in reversed(self.ensembles.values()) if e.portfolio_id == portfolio_id]
+
+    async def get_ensemble(
+        self, portfolio_id: uuid.UUID, ensemble_id: uuid.UUID
+    ) -> tuple[EnsembleSummaryOut, list[PathOutcome]] | None:
+        for found in self.ensembles.values():
+            if found.id == ensemble_id and found.portfolio_id == portfolio_id:
+                return found, list(self.ensemble_paths.get(ensemble_id, []))
+        return None
 
     async def get_run(self, portfolio_id: uuid.UUID, job_id: uuid.UUID) -> RunOut | None:
         for state in self.jobs.values():
@@ -531,13 +594,28 @@ MATRIX: dict[tuple[str, str], frozenset[Role] | None] = {
     ("GET", "/portfolios/{portfolio_id}/verify"): ALL_ROLES,
     ("GET", "/portfolios/{portfolio_id}/metrics"): ALL_ROLES,
     ("POST", "/portfolios/{portfolio_id}/rebuild"): ADMINS,
+    ("POST", "/portfolios/{portfolio_id}/ensembles"): WRITERS,
+    ("GET", "/portfolios/{portfolio_id}/ensembles"): ALL_ROLES,
+    ("GET", "/portfolios/{portfolio_id}/ensembles/{ensemble_id}"): ALL_ROLES,
     ("GET", "/demo-environments"): ALL_ROLES,
     ("GET", "/ops/metrics"): ADMINS,
 }
 
-# The matrix's portfolio has not run, so it has no state to read yet: a not-found problem
-# from these routes means the caller got past authorisation
-NOT_FOUND_BEFORE_A_RUN = frozenset({("GET", "/portfolios/{portfolio_id}/state")})
+# A problem these routes answer for the matrix's portfolio means the caller got past
+# authorisation: it has not run, so it has no state to read yet; it runs on a replay, so
+# it cannot be run as an ensemble; and the matrix fills {ensemble_id} with an id that is
+# no ensemble
+EXPECTED_PROBLEMS: dict[tuple[str, str], tuple[int, str]] = {
+    ("GET", "/portfolios/{portfolio_id}/state"): (404, "urn:quantsim:problem:not-found"),
+    ("POST", "/portfolios/{portfolio_id}/ensembles"): (
+        409,
+        "urn:quantsim:problem:not-a-simulation",
+    ),
+    ("GET", "/portfolios/{portfolio_id}/ensembles/{ensemble_id}"): (
+        404,
+        "urn:quantsim:problem:not-found",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -581,6 +659,7 @@ async def check_role_matrix(
         ("POST", "/strategies"): lambda n: {**MOMENTUM, "name": f"Matrix {n}"},
         ("PUT", "/strategies/{strategy_id}"): lambda n: {**MOMENTUM, "name": f"Edited {n}"},
         ("POST", "/portfolios"): lambda n: portfolio_body(targets.strategy_id, name=f"P {n}"),
+        ("POST", "/portfolios/{portfolio_id}/ensembles"): lambda n: {"paths": 3},
     }
     n = 0
     for (method, path), allowed in MATRIX.items():
@@ -590,6 +669,7 @@ async def check_role_matrix(
             strategy_id=targets.strategy_id,
             portfolio_id=targets.portfolio_id,
             job_id=targets.job_id,
+            ensemble_id=targets.job_id,
         )
         for who, headers in callers:
             n += 1
@@ -601,9 +681,10 @@ async def check_role_matrix(
             if who in ("anonymous", "forged"):
                 assert response.status_code == 401, where
             elif Role(who) in allowed:
-                if (method, path) in NOT_FOUND_BEFORE_A_RUN:
-                    assert response.status_code == 404, where
-                    assert response.json()["type"] == "urn:quantsim:problem:not-found", where
+                if (method, path) in EXPECTED_PROBLEMS:
+                    code, kind = EXPECTED_PROBLEMS[(method, path)]
+                    assert response.status_code == code, where
+                    assert response.json()["type"] == kind, where
                 else:
                     assert response.status_code in (200, 201, 202), where
             else:

@@ -19,7 +19,7 @@ commits. Submits for different portfolios never wait for each other.
 """
 
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -28,9 +28,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
 
 from qs_template.jobs import JobQueue
-from qs_trading.jobs import ENGINE_RUN, engine_run_key, submit_engine_run
+from qs_trading.ensemble import NotASimulation, PathOutcome, histogram
+from qs_trading.ensemble_store import stored_paths
+from qs_trading.jobs import (
+    ENGINE_RUN,
+    engine_ensemble_key,
+    engine_run_key,
+    submit_engine_ensemble,
+    submit_engine_run,
+)
 from qs_trading.metrics import RunFigures
 from qs_trading.models import (
+    ensemble,
     fill,
     holding_history,
     job,
@@ -52,8 +61,13 @@ from qs_trading.projections.verify import ChainReport
 from qs_trading.schemas import (
     ChainReportOut,
     CostModelOut,
+    EnsembleAccepted,
+    EnsembleOut,
+    EnsemblePathOut,
+    EnsembleSummaryOut,
     EventOut,
     FillOut,
+    HistogramBinOut,
     HoldingChangeOut,
     HoldingsOut,
     PortfolioOut,
@@ -78,6 +92,8 @@ __all__ = [
     "StoreFactory",
     "TradingStore",
     "chain_report_out",
+    "ensemble_out",
+    "ensemble_summary_out",
     "fill_out",
     "holding_change_out",
     "holdings_out",
@@ -182,6 +198,29 @@ class TradingStore(Protocol):
 
     async def run_figures(self, portfolio_id: uuid.UUID) -> RunFigures:
         """What the portfolio's metrics are computed from."""
+        ...
+
+    async def submit_ensemble(
+        self,
+        portfolio_id: uuid.UUID,
+        paths: int,
+        *,
+        owner_id: uuid.UUID,
+        idempotency_key: str | None,
+    ) -> EnsembleAccepted:
+        """Creates an ensemble of the portfolio over ``paths`` paths and queues its job, or
+        returns the one the same portfolio, path count and key already have. Raises
+        :class:`~qs_trading.ensemble.NotASimulation` for a portfolio on a replay."""
+        ...
+
+    async def list_ensembles(self, portfolio_id: uuid.UUID) -> list[EnsembleSummaryOut]:
+        """The portfolio's ensembles, newest first."""
+        ...
+
+    async def get_ensemble(
+        self, portfolio_id: uuid.UUID, ensemble_id: uuid.UUID
+    ) -> tuple[EnsembleSummaryOut, list[PathOutcome]] | None:
+        """One ensemble of this portfolio and its stored path outcomes, or ``None``."""
         ...
 
 
@@ -351,6 +390,60 @@ def chain_report_out(report: ChainReport) -> ChainReportOut:
         last_hash=report.last_hash,
         broken_seq=report.broken_seq,
         reason=report.reason,
+    )
+
+
+def _ratio_text(value: Decimal | None) -> str | None:
+    return None if value is None else money_text(value)
+
+
+def ensemble_summary_out(row: Mapping[str, Any]) -> EnsembleSummaryOut:
+    """An ``ensemble`` row joined with its job's ``status``, ``progress`` and ``error``."""
+    return EnsembleSummaryOut(
+        id=row["id"],
+        portfolio_id=row["portfolio_id"],
+        job_id=row["job_id"],
+        simulation_run_id=row["simulation_run_id"],
+        paths=row["paths"],
+        initial_capital=money_text(row["initial_capital"]),
+        owner_id=row["owner_id"],
+        status=row["status"],
+        progress=row["progress"],
+        error=row["error"],
+        created_at=row["created_at"],
+        completed_at=row["completed_at"],
+        mean_return=_ratio_text(row["mean_return"]),
+        median_return=_ratio_text(row["median_return"]),
+        min_return=_ratio_text(row["min_return"]),
+        max_return=_ratio_text(row["max_return"]),
+        p_loss=_ratio_text(row["p_loss"]),
+        var_95=_ratio_text(row["var_95"]),
+        cvar_95=_ratio_text(row["cvar_95"]),
+        distribution_hash=row["distribution_hash"],
+    )
+
+
+def ensemble_out(
+    summary: EnsembleSummaryOut, outcomes: Sequence[PathOutcome], bins: int
+) -> EnsembleOut:
+    """The ensemble with its outcomes and the histogram of their total returns."""
+    return EnsembleOut(
+        **summary.model_dump(),
+        outcomes=[
+            EnsemblePathOut(
+                path_index=o.path_index,
+                source_fingerprint=o.source_fingerprint,
+                sessions=o.sessions,
+                final_value=money_text(o.final_value),
+                total_return=money_text(o.total_return),
+                final_hash=o.final_hash,
+            )
+            for o in outcomes
+        ],
+        histogram=[
+            HistogramBinOut(lower=money_text(b.lower), upper=money_text(b.upper), count=b.count)
+            for b in histogram([o.total_return for o in outcomes], bins)
+        ],
     )
 
 
@@ -595,6 +688,97 @@ class SqlTradingStore:
 
     async def run_figures(self, portfolio_id: uuid.UUID) -> RunFigures:
         return await load_run_figures(self.session, portfolio_id)
+
+    def _ensembles(self) -> Any:
+        return select(*ensemble.c, job.c.status, job.c.progress, job.c.error).join_from(
+            ensemble, job, job.c.id == ensemble.c.job_id
+        )
+
+    async def _ensemble_by_job(self, job_id: uuid.UUID) -> EnsembleSummaryOut | None:
+        row = (
+            await self.session.execute(self._ensembles().where(ensemble.c.job_id == job_id))
+        ).first()
+        return None if row is None else ensemble_summary_out(dict(row._mapping))
+
+    async def submit_ensemble(
+        self,
+        portfolio_id: uuid.UUID,
+        paths: int,
+        *,
+        owner_id: uuid.UUID,
+        idempotency_key: str | None,
+    ) -> EnsembleAccepted:
+        # Serialises the submits of this portfolio, as submit_run does
+        bound = (
+            await self.session.execute(
+                select(
+                    portfolio.c.env_type, portfolio.c.simulation_run_id, portfolio.c.initial_capital
+                )
+                .where(portfolio.c.id == portfolio_id)
+                .with_for_update()
+            )
+        ).one()
+        key = engine_ensemble_key(portfolio_id, paths, idempotency_key)
+        repeated = await self.session.scalar(select(job.c.id).where(job.c.idempotency_key == key))
+        if repeated is not None:
+            found = await self._ensemble_by_job(repeated)
+            assert found is not None, "an ensemble job always has its ensemble"
+            return EnsembleAccepted(
+                ensemble_id=found.id,
+                job_id=found.job_id,
+                portfolio_id=portfolio_id,
+                status=found.status,
+                created=False,
+            )
+        if bound.env_type != "simulation" or bound.simulation_run_id is None:
+            raise NotASimulation(f"portfolio {portfolio_id} runs on a replay")
+        ensemble_id = uuid.uuid4()
+        submitted = await submit_engine_ensemble(
+            self.session, self.queue, ensemble_id, idempotency_key=key
+        )
+        await self.session.execute(
+            insert(ensemble).values(
+                id=ensemble_id,
+                portfolio_id=portfolio_id,
+                job_id=submitted.id,
+                simulation_run_id=bound.simulation_run_id,
+                paths=paths,
+                initial_capital=bound.initial_capital,
+                owner_id=owner_id,
+            )
+        )
+        state = await self.queue.get(self.session, submitted.id)
+        assert state is not None
+        return EnsembleAccepted(
+            ensemble_id=ensemble_id,
+            job_id=submitted.id,
+            portfolio_id=portfolio_id,
+            status=state.status,
+            created=True,
+        )
+
+    async def list_ensembles(self, portfolio_id: uuid.UUID) -> list[EnsembleSummaryOut]:
+        rows = await self.session.execute(
+            self._ensembles()
+            .where(ensemble.c.portfolio_id == portfolio_id)
+            .order_by(ensemble.c.created_at.desc(), ensemble.c.id)
+        )
+        return [ensemble_summary_out(dict(row._mapping)) for row in rows]
+
+    async def get_ensemble(
+        self, portfolio_id: uuid.UUID, ensemble_id: uuid.UUID
+    ) -> tuple[EnsembleSummaryOut, list[PathOutcome]] | None:
+        row = (
+            await self.session.execute(
+                self._ensembles().where(
+                    ensemble.c.id == ensemble_id, ensemble.c.portfolio_id == portfolio_id
+                )
+            )
+        ).first()
+        if row is None:
+            return None
+        outcomes = await stored_paths(self.session, ensemble_id)
+        return ensemble_summary_out(dict(row._mapping)), outcomes
 
 
 def sql_store(queue: JobQueue) -> StoreFactory:

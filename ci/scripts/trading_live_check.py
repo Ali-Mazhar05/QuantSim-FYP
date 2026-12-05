@@ -21,8 +21,9 @@ only. Through the gateway it:
     fingerprint, the final value and every event apart from the environment it names;
     or, on the real feed (QS_LIVE_REAL_FEED), a momentum portfolio on an active replay of
     the market service runs twice to the same hash, and one on a path of a completed
-    simulation run of the simulation service (each skipped while there is none);
-    then A-NFR-01: runs the 40 x 252 benchmark in under 60 s (QS_LIVE_BENCHMARK_ENV_ID);
+    simulation run of the simulation service, and an ensemble of that run's first 20
+    paths, computed twice to the same distribution hash (A20; each skipped while there
+    is none); then A-NFR-01: runs the 40 x 252 benchmark in under 60 s (QS_LIVE_BENCHMARK_ENV_ID);
  9. last, the load step (QS_LIVE_LOAD): logs the queue depth, then finds (or, the first
     time, creates) the strategy "live check load" and the 100 portfolios "live check load
     001" to "100" on the demo environment, and submits one run for each, one after the
@@ -717,6 +718,81 @@ def check_simulation_path(api: Api, token: str, name: str) -> None:
     )
 
 
+ENSEMBLE_PATHS = 20
+"""Paths the live ensemble runs: enough for K6's VaR (20 returns), short enough for DEV."""
+
+
+def check_ensemble(api: Api, token: str, name: str) -> None:
+    """The ensemble backtest (A20, I2-48): a momentum portfolio on a completed simulation run
+    is run over its first paths (at most 20) as an ensemble, twice (the second with a new
+    Idempotency-Key, so it is computed again from scratch). Both must succeed over every path
+    with the same distribution hash, P(loss) and VaR: the same seed gives the same
+    distribution. Without such a run the step is skipped with the reason."""
+    found = simulation_path(api, token)
+    if isinstance(found, str):
+        log(f"ensemble: skipped, {found}")
+        return
+    run_id, _, label = found
+    run = api.expect(200, "GET", f"{SIMULATION}/runs/{run_id}", token=token)
+    paths = min(ENSEMBLE_PATHS, int(run.get("n_paths") or 1))
+    strategy = api.expect(
+        201,
+        "POST",
+        f"{TRADING}/strategies",
+        token=token,
+        body={
+            "name": f"{name} ensemble",
+            "kind": "momentum",
+            "params": {"lookback": 20, "top_n": 2, "rebalance_every": 5, "max_position": "0.5"},
+        },
+    )
+    portfolio = api.expect(
+        201,
+        "POST",
+        f"{TRADING}/portfolios",
+        token=token,
+        body={
+            "name": f"{name} ensemble",
+            "strategy_id": strategy["id"],
+            "initial_capital": "100000",
+            "cost_model": {"fixed": "1.00", "per_share": "0", "pct": "0.0005"},
+            "slippage_model": {"kind": "fixed_bps", "bps": "10"},
+            "simulation_run_id": run_id,
+            "path_index": 0,
+        },
+    )
+    base = f"{TRADING}/portfolios/{portfolio['id']}/ensembles"
+    started = time.monotonic()
+    results = []
+    for key in (None, f"live-ensemble-{uuid.uuid4()}"):
+        headers = {"Idempotency-Key": key} if key else None
+        accepted = api.expect(
+            202, "POST", base, token=token, body={"paths": paths}, headers=headers
+        )
+        done = wait_for_run(api, token, f"{base}/{accepted['ensemble_id']}", 600.0)
+        if len(done.get("outcomes") or []) != paths:
+            raise LiveCheckFailed(
+                f"ensemble {accepted['ensemble_id']} stored {len(done.get('outcomes') or [])} "
+                f"of {paths} paths"
+            )
+        results.append(done)
+    first, second = results
+    if first["id"] == second["id"]:
+        raise LiveCheckFailed("a new Idempotency-Key returned the same ensemble")
+    for field in ("distribution_hash", "p_loss", "mean_return", "var_95", "cvar_95"):
+        if first.get(field) != second.get(field):
+            raise LiveCheckFailed(
+                f"ensemble: the second ensemble's {field} ({second.get(field)}) is not the "
+                f"first's ({first.get(field)})"
+            )
+    log(
+        f"ensemble: {label}, {paths} paths twice in {time.monotonic() - started:.0f}s, the same "
+        f"distribution {first.get('distribution_hash')}; P(loss) {first.get('p_loss')}, mean "
+        f"return {first.get('mean_return')}, VaR95 {first.get('var_95')}, CVaR95 "
+        f"{first.get('cvar_95')}"
+    )
+
+
 def percentile(values: Sequence[float], share: float) -> float:
     """Nearest-rank percentile: the smallest value with at least ``share`` of the values at
     or below it.
@@ -1051,6 +1127,7 @@ def live_check() -> None:
     if os.environ.get("QS_LIVE_REAL_FEED", ""):
         check_real_feed(api, token, name)
         check_simulation_path(api, token, name)
+        check_ensemble(api, token, name)
     benchmark = os.environ.get("QS_LIVE_BENCHMARK_ENV_ID", "")
     if benchmark:
         run_benchmark(api, token, benchmark, name)
