@@ -37,6 +37,12 @@ def transitions(distances: list[float | None], lookback: int = LOOKBACK) -> list
     non-``None`` distances, with the sample standard deviation (``ddof=1``), and the window is
     flagged when its distance is above the threshold. A window is never compared with a
     threshold it helped to set.
+
+    ``threshold_i = mean(d) + 2 * sd(d)`` over the previous ``lookback`` distances;
+    ``flagged_i = d_i > threshold_i``.
+
+    Reference: Gidea, M. and Katz, Y. (2018), "Topological data analysis of financial time
+    series: landscapes of crashes", Physica A 491, 820-834; Lane C guide §7.7.
     """
     if lookback < 2:
         raise ValueError("lookback must be at least 2")

@@ -48,8 +48,13 @@ def clean_window(
     ``insufficient_observations``). With fewer than ``MIN_ASSETS`` left, the window is skipped
     with the reason ``"<k> assets with a defined correlation, at least 8 needed"``.
 
+    Rule: drop a* = argmax_a #{j : rho[a, j] is None} until no cell is undefined; skip when
+    k = len(kept) < MIN_ASSETS.
+
     Raises ``ValueError`` for a matrix that is not square, does not match ``symbols``, holds a
     value outside [-1, 1], or has an undefined cell for an asset without a reason.
+
+    Reference: Lane C guide §7.7 (correlation window); ADR 07 D3.
     """
     n = len(symbols)
     if len(set(symbols)) != n:
@@ -88,6 +93,9 @@ def correlation_distance(rho: NDArray[np.float64]) -> NDArray[np.float64]:
     For standardised return series this is their Euclidean distance, so it is a metric
     (Mantegna 1999). ``max(0, .)``, the symmetrisation ``D = (D + D.T) / 2`` and the zero
     diagonal only remove rounding errors.
+
+    Reference: Mantegna, R. N. (1999), "Hierarchical structure in financial markets",
+    European Physical Journal B 11, 193-197.
     """
     values = np.asarray(rho, dtype=np.float64)
     if values.ndim != 2 or values.shape[0] != values.shape[1]:

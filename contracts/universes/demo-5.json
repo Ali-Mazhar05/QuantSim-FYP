@@ -1,0 +1,13 @@
+{
+  "name": "demo-5",
+  "symbols": [
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "AMZN",
+    "GOOGL"
+  ],
+  "start": "2019-01-02",
+  "end": "2024-12-31",
+  "note": "The 5 demo names of D1 (Lane C guide, C-FR-18): a subset of tda-40 inside its date range, so the tda-40 coverage report covers them too. 2019-01-02 and 2024-12-31 are the first and last XNYS sessions of 2019-2024. Dates are inclusive."
+}

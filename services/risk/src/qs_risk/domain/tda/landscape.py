@@ -18,8 +18,11 @@ def landscapes(
 ) -> NDArray[np.float64]:
     """The first ``k`` landscape functions on ``grid``, as an array of shape (k, len(grid)).
 
-    ``lambda_j(t)`` is the j-th largest of ``max(0, min(t - b, d - t))`` over the pairs
-    ``(b, d)``, and 0 when there are fewer than j pairs (Bubenik 2015, definition 3).
+    ``lambda_j(t) = j-th largest of max(0, min(t - b, d - t))`` over the pairs ``(b, d)``,
+    and 0 when there are fewer than j pairs (Bubenik 2015, definition 3).
+
+    Reference: Bubenik, P. (2015), "Statistical topological data analysis using persistence
+    landscapes", J. Machine Learning Research 16, 77-102.
     """
     if k < 1:
         raise ValueError("k must be at least 1")
@@ -42,6 +45,8 @@ def norms(levels: NDArray[np.float64], grid: NDArray[np.float64]) -> tuple[float
 
     ``L1 = sum_j integral lambda_j(t) dt`` and ``L2 = sqrt(sum_j integral lambda_j(t)^2 dt)``
     (Bubenik 2015, section 2.4).
+
+    Reference: Bubenik, P. (2015), J. Machine Learning Research 16, 77-102.
     """
     values = np.asarray(levels, dtype=np.float64)
     t = np.asarray(grid, dtype=np.float64)
@@ -53,8 +58,13 @@ def norms(levels: NDArray[np.float64], grid: NDArray[np.float64]) -> tuple[float
 def landscape_distance(
     a: NDArray[np.float64], b: NDArray[np.float64], grid: NDArray[np.float64]
 ) -> float:
-    """The L2 distance between two landscapes:
-    ``sqrt(sum_j integral (a_j(t) - b_j(t))^2 dt)``, by the trapezoid rule on ``grid``.
+    """The L2 distance between two landscapes, by the trapezoid rule on ``grid``.
+
+    ``d(a, b) = ||a - b||_2 = sqrt(sum_j integral (a_j(t) - b_j(t))^2 dt)``.
+
+    Reference: Bubenik, P. (2015), J. Machine Learning Research 16, 77-102 (the L^p
+    landscape distance); Gidea, M. and Katz, Y. (2018), "Topological data analysis of
+    financial time series: landscapes of crashes", Physica A 491, 820-834.
     """
     first = np.asarray(a, dtype=np.float64)
     second = np.asarray(b, dtype=np.float64)
