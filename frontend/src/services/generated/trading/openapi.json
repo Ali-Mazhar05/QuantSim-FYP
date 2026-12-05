@@ -153,6 +153,532 @@
         "title": "DemoEnvironmentOut",
         "type": "object"
       },
+      "EnsembleAccepted": {
+        "properties": {
+          "created": {
+            "description": "False when this ensemble had been asked for already",
+            "title": "Created",
+            "type": "boolean"
+          },
+          "ensemble_id": {
+            "format": "uuid",
+            "title": "Ensemble Id",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "portfolio_id": {
+            "format": "uuid",
+            "title": "Portfolio Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ensemble_id",
+          "job_id",
+          "portfolio_id",
+          "status",
+          "created"
+        ],
+        "title": "EnsembleAccepted",
+        "type": "object"
+      },
+      "EnsembleCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "Run the portfolio's spec over paths 0 .. paths-1 of its simulation run",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Paths",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "title": "EnsembleCreate",
+        "type": "object"
+      },
+      "EnsembleOut": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "cvar_95": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Cvar 95"
+          },
+          "distribution_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 over every path's fingerprint, final hash and value; equal hashes mean equal distributions",
+            "title": "Distribution Hash"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "histogram": {
+            "description": "Terminal returns, equal-width bins",
+            "items": {
+              "$ref": "#/components/schemas/HistogramBinOut"
+            },
+            "title": "Histogram",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "initial_capital": {
+            "description": "Decimal string, USD",
+            "title": "Initial Capital",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "max_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Max Return"
+          },
+          "mean_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Mean Return"
+          },
+          "median_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Median Return"
+          },
+          "min_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Min Return"
+          },
+          "outcomes": {
+            "description": "One per stored path, by path index",
+            "items": {
+              "$ref": "#/components/schemas/EnsemblePathOut"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          },
+          "owner_id": {
+            "format": "uuid",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "p_loss": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share of paths ending below the initial capital",
+            "title": "P Loss"
+          },
+          "paths": {
+            "title": "Paths",
+            "type": "integer"
+          },
+          "portfolio_id": {
+            "format": "uuid",
+            "title": "Portfolio Id",
+            "type": "string"
+          },
+          "progress": {
+            "description": "Paths done / paths",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "number"
+          },
+          "simulation_run_id": {
+            "format": "uuid",
+            "title": "Simulation Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "var_95": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Var 95"
+          }
+        },
+        "required": [
+          "id",
+          "portfolio_id",
+          "job_id",
+          "simulation_run_id",
+          "paths",
+          "initial_capital",
+          "owner_id",
+          "status",
+          "progress",
+          "error",
+          "created_at",
+          "completed_at",
+          "mean_return",
+          "median_return",
+          "min_return",
+          "max_return",
+          "p_loss",
+          "var_95",
+          "cvar_95",
+          "distribution_hash",
+          "outcomes",
+          "histogram"
+        ],
+        "title": "EnsembleOut",
+        "type": "object"
+      },
+      "EnsemblePathOut": {
+        "properties": {
+          "final_hash": {
+            "description": "The hash the path's trade log ends on",
+            "title": "Final Hash",
+            "type": "string"
+          },
+          "final_value": {
+            "description": "Decimal string, USD",
+            "title": "Final Value",
+            "type": "string"
+          },
+          "path_index": {
+            "title": "Path Index",
+            "type": "integer"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "source_fingerprint": {
+            "title": "Source Fingerprint",
+            "type": "string"
+          },
+          "total_return": {
+            "description": "Decimal string: final value / initial capital - 1",
+            "title": "Total Return",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path_index",
+          "source_fingerprint",
+          "sessions",
+          "final_value",
+          "total_return",
+          "final_hash"
+        ],
+        "title": "EnsemblePathOut",
+        "type": "object"
+      },
+      "EnsembleSummaryOut": {
+        "description": "An ensemble backtest: the portfolio's spec over the first ``paths`` paths of its\nsimulation run. The statistics are null until the job has run every path; VaR and\nCVaR (95 %, historical, a positive number is a loss) stay null below 20 paths.",
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "cvar_95": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Cvar 95"
+          },
+          "distribution_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 over every path's fingerprint, final hash and value; equal hashes mean equal distributions",
+            "title": "Distribution Hash"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "initial_capital": {
+            "description": "Decimal string, USD",
+            "title": "Initial Capital",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "max_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Max Return"
+          },
+          "mean_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Mean Return"
+          },
+          "median_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Median Return"
+          },
+          "min_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Min Return"
+          },
+          "owner_id": {
+            "format": "uuid",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "p_loss": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share of paths ending below the initial capital",
+            "title": "P Loss"
+          },
+          "paths": {
+            "title": "Paths",
+            "type": "integer"
+          },
+          "portfolio_id": {
+            "format": "uuid",
+            "title": "Portfolio Id",
+            "type": "string"
+          },
+          "progress": {
+            "description": "Paths done / paths",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "number"
+          },
+          "simulation_run_id": {
+            "format": "uuid",
+            "title": "Simulation Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "var_95": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal string; null while pending",
+            "title": "Var 95"
+          }
+        },
+        "required": [
+          "id",
+          "portfolio_id",
+          "job_id",
+          "simulation_run_id",
+          "paths",
+          "initial_capital",
+          "owner_id",
+          "status",
+          "progress",
+          "error",
+          "created_at",
+          "completed_at",
+          "mean_return",
+          "median_return",
+          "min_return",
+          "max_return",
+          "p_loss",
+          "var_95",
+          "cvar_95",
+          "distribution_hash"
+        ],
+        "title": "EnsembleSummaryOut",
+        "type": "object"
+      },
       "EventOut": {
         "properties": {
           "event_time": {
@@ -385,6 +911,31 @@
           }
         },
         "title": "FixedBpsSlippage",
+        "type": "object"
+      },
+      "HistogramBinOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "lower": {
+            "description": "Decimal string, total return",
+            "title": "Lower",
+            "type": "string"
+          },
+          "upper": {
+            "description": "Decimal string; the last bin includes it",
+            "title": "Upper",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lower",
+          "upper",
+          "count"
+        ],
+        "title": "HistogramBinOut",
         "type": "object"
       },
       "HoldingChangeOut": {
@@ -1275,6 +1826,26 @@
         "title": "RunAccepted",
         "type": "object"
       },
+      "RunCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "replay_session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pace the run by this replay session of the market service: each session runs only once the session's clock reaches it (the portfolio's replay environment only)",
+            "title": "Replay Session Id"
+          }
+        },
+        "title": "RunCreate",
+        "type": "object"
+      },
       "RunOut": {
         "properties": {
           "attempts": {
@@ -1329,6 +1900,19 @@
             "minimum": 0.0,
             "title": "Progress",
             "type": "number"
+          },
+          "replay_session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The replay session a paced run follows",
+            "title": "Replay Session Id"
           },
           "result": {
             "anyOf": [
@@ -2123,6 +2707,327 @@
         ]
       }
     },
+    "/api/trading/portfolios/{portfolio_id}/ensembles": {
+      "get": {
+        "operationId": "list_ensembles_api_trading_portfolios__portfolio_id__ensembles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EnsembleSummaryOut"
+                  },
+                  "title": "Response List Ensembles Api Trading Portfolios  Portfolio Id  Ensembles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ensembles",
+        "tags": [
+          "ensembles"
+        ]
+      },
+      "post": {
+        "operationId": "start_ensemble_api_trading_portfolios__portfolio_id__ensembles_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new key makes a new ensemble; the same key returns the same one",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A new key makes a new ensemble; the same key returns the same one",
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnsembleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnsembleAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Start Ensemble",
+        "tags": [
+          "ensembles"
+        ]
+      }
+    },
+    "/api/trading/portfolios/{portfolio_id}/ensembles/{ensemble_id}": {
+      "get": {
+        "operationId": "get_ensemble_api_trading_portfolios__portfolio_id__ensembles__ensemble_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "ensemble_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ensemble Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bins",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Bins",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnsembleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Ensemble",
+        "tags": [
+          "ensembles"
+        ]
+      }
+    },
     "/api/trading/portfolios/{portfolio_id}/events": {
       "get": {
         "operationId": "list_events_api_trading_portfolios__portfolio_id__events_get",
@@ -2755,6 +3660,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunCreate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -2765,6 +3687,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
           },
           "401": {
             "content": {

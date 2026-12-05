@@ -681,6 +681,93 @@ describe('the Trade Replay page', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  describe('the ensemble backtest of a simulation portfolio', () => {
+    const SIM = { ...PORTFOLIO, env_type: 'simulation', replay_environment_id: null, simulation_run_id: ENV, path_index: 0 }
+    const ENSEMBLE_ID = '77777777-7777-4777-8777-777777777777'
+    const summary = {
+      id: ENSEMBLE_ID,
+      portfolio_id: P1,
+      job_id: JOB,
+      simulation_run_id: ENV,
+      paths: 20,
+      initial_capital: '10000.00',
+      owner_id: OWNER,
+      status: 'queued',
+      progress: 0,
+      error: null,
+      created_at: '2026-12-05T00:00:00Z',
+      completed_at: null,
+      mean_return: null,
+      median_return: null,
+      min_return: null,
+      max_return: null,
+      p_loss: null,
+      var_95: null,
+      cvar_95: null,
+      distribution_hash: null,
+    }
+    const finished = {
+      ...summary,
+      status: 'succeeded',
+      progress: 1,
+      completed_at: '2026-12-05T00:01:00Z',
+      mean_return: '0.012000000000',
+      median_return: '0.010000000000',
+      min_return: '-0.200000000000',
+      max_return: '0.250000000000',
+      p_loss: '0.350000000000',
+      var_95: '0.150000000000',
+      cvar_95: '0.180000000000',
+      distribution_hash: 'sha256:abc',
+      outcomes: [],
+      histogram: [
+        { lower: '-0.200000000000', upper: '0.025000000000', count: 7 },
+        { lower: '0.025000000000', upper: '0.250000000000', count: 13 },
+      ],
+    }
+
+    it('runs an ensemble, follows it and shows the distribution', async () => {
+      let polls = 0
+      const { calls } = tradingBackend({
+        [`GET /portfolios/${P1}`]: () => json(200, SIM),
+        [`GET /portfolios/${P1}/ensembles`]: () => json(200, []),
+        [`POST /portfolios/${P1}/ensembles`]: () =>
+          json(202, { ensemble_id: ENSEMBLE_ID, job_id: JOB, portfolio_id: P1, status: 'queued', created: true }),
+        [`GET /portfolios/${P1}/ensembles/${ENSEMBLE_ID}`]: () => {
+          polls += 1
+          return json(200, polls === 1 ? { ...summary, status: 'running', progress: 0.5, outcomes: [], histogram: [] } : finished)
+        },
+      })
+      renderAt(`/trading/replay/${P1}`)
+      const run = await screen.findByTestId('ensemble-run')
+      fireEvent.change(screen.getByTestId('ensemble-paths'), { target: { value: '20' } })
+      fireEvent.click(run)
+      await waitFor(() => expect(screen.getByTestId('ensemble-status')).toHaveAttribute('data-status', 'succeeded'), { timeout: 3000 })
+      expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ paths: 20 })
+      expect(screen.getByTestId('ensemble-p-loss')).toHaveTextContent('35%')
+      expect(screen.getByTestId('ensemble-var')).toHaveTextContent('15%')
+      expect(screen.getByTestId('ensemble-histogram').children).toHaveLength(2)
+      expect(screen.getByTestId('ensemble-hash')).toHaveTextContent('sha256:abc')
+    })
+
+    it('shows the newest ensemble made before, and refuses a role without create_portfolios', async () => {
+      useDemoStore.getState().startSession(account('Viewer'))
+      tradingBackend({
+        [`GET /portfolios/${P1}`]: () => json(200, SIM),
+        [`GET /portfolios/${P1}/ensembles`]: () => json(200, [summary]),
+        [`GET /portfolios/${P1}/ensembles/${ENSEMBLE_ID}`]: () => json(200, finished),
+      })
+      renderAt(`/trading/replay/${P1}`)
+      expect(await screen.findByTestId('ensemble-p-loss')).toHaveTextContent('35%')
+      expect(screen.getByTestId('ensemble-run')).toBeDisabled()
+    })
+
+    it('is not offered for a portfolio on a replay', async () => {
+      await openLoaded()
+      expect(screen.queryByTestId('ensemble-panel')).toBeNull()
+    })
+  })
+
   it('shows the loading, empty, error, not-found and 403 states', async () => {
     tradingBackend({ [`GET /portfolios/${P1}`]: never })
     const loading = renderAt(`/trading/replay/${P1}`)

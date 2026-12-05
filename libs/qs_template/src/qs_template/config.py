@@ -22,6 +22,9 @@ class ServiceSettings(BaseSettings):
     service_name: str = Field(min_length=1, pattern=r"^[a-z][a-z0-9-]*$")
     environment: Environment = "local"
     log_level: LogLevel = "INFO"
+    # OTLP/HTTP collector for traces (qs_template.tracing), e.g. http://jaeger:4318;
+    # empty leaves tracing off
+    otel_endpoint: str = ""
     # Build identity, baked into the image by ci/scripts/build-push.sh
     version: str = "0.0.0-local"
     content_hash: str = "local"

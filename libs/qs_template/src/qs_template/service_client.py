@@ -53,6 +53,7 @@ from pydantic import SecretStr
 from qs_template.config import ServiceSettings
 from qs_template.errors import ServiceError
 from qs_template.logging import get_logger
+from qs_template.tracing import inject_headers
 
 log = get_logger(__name__)
 
@@ -400,6 +401,7 @@ class ServiceClient:
             headers[REQUEST_ID_HEADER] = str(request_id)
         if idempotency_key is not None:
             headers[IDEMPOTENCY_HEADER] = idempotency_key
+        inject_headers(headers)  # traceparent, so the callee joins this trace
         return headers
 
     def _delay(self, attempt: int) -> float:
