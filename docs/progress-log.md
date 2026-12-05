@@ -22,9 +22,14 @@ repository or in Jenkins.
 - **Task 13 (#254, #255, build 153):** the C22 dataset and comparison. Ali's DEV and TEST runs are
   to come.
 - **Task 14 (#256, #257, build 154):** the performance study. The host line is to come.
-- **Tasks 15 and 16:** the Lane C chapter (`docs/report/lane-c.md`) and the report assembly
+- **Tasks 15 and 16 (#258, #259, build 155):** the Lane C chapter (`docs/report/lane-c.md`) and the report assembly
   (`docs/report/iteration2-report.md`, `docs/diagrams/engine-sequence.md`,
   `docs/diagrams/job-states.md`). Each lists its remaining gaps at the end.
+- **Review fixes (#262, #263, build 156):** after a review of the whole lane against the plan, a
+  resumed analysis fails if the market's data changed, and a range with no window fails with a
+  reason; ADR 07 amended (D6, D10). Risk content hash `db9f38d08846`.
+- **Evidence and handover:** the chapter's evidence (build 155's live-check line, the 40-name counts,
+  the page screenshot, the disclosure) and `docs/lane-c-completion.md`, the brief for Ali and Afnan.
 
 ## 2026-12-01
 
