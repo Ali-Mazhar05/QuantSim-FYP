@@ -32,6 +32,7 @@ from qs_template.config import ServiceSettings
 from qs_template.db import Database
 from qs_template.errors import install_error_handlers
 from qs_template.logging import configure_logging, get_logger
+from qs_template.tracing import bound_trace_id, configure_tracing
 
 # The readiness body, for 200 and 503 alike
 READINESS_SCHEMA: dict[str, Any] = {
@@ -73,6 +74,7 @@ def create_app(
         environment=settings.environment,
         level=settings.log_level,
     )
+    configure_tracing(settings.service_name, settings.environment, settings.otel_endpoint)
     prefix = settings.api_prefix
     checks = list(readiness_checks)
     if database is not None:
@@ -99,6 +101,10 @@ def create_app(
         docs_url=f"{prefix}/docs",
         redoc_url=None,
         lifespan=lifespan,
+        # FastAPI's own server span per request is the trace's entry (it continues the
+        # caller's traceparent); configure_tracing chooses the exporter, and logs and
+        # metrics stay with structlog and each service's own metrics
+        telemetry={"auto_configure": False, "logs": False, "metrics": False},
     )
     install_error_handlers(app)
     app.middleware("http")(_request_context)
@@ -152,20 +158,21 @@ async def _request_context(
     structlog.contextvars.bind_contextvars(request_id=request_id)
     started = time.perf_counter()
     status = 500
-    try:
-        response = await call_next(request)
-        status = response.status_code
-        response.headers[REQUEST_ID_HEADER] = request_id
-        return response
-    finally:
-        log.info(
-            "request",
-            method=request.method,
-            path=request.url.path,
-            status=status,
-            duration_ms=round((time.perf_counter() - started) * 1000, 1),
-        )
-        structlog.contextvars.unbind_contextvars("request_id", "user_id")
+    with bound_trace_id():
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            response.headers[REQUEST_ID_HEADER] = request_id
+            return response
+        finally:
+            log.info(
+                "request",
+                method=request.method,
+                path=request.url.path,
+                status=status,
+                duration_ms=round((time.perf_counter() - started) * 1000, 1),
+            )
+            structlog.contextvars.unbind_contextvars("request_id", "user_id")
 
 
 def request_scoped_yield_dependencies(app: FastAPI) -> list[str]:

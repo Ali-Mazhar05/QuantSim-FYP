@@ -16,6 +16,9 @@ repository or in Jenkins.
   session (`replay_session_id` on the run submit); the worker waits for the session clock
   before each session, so pause and play hold and release the portfolio. The paced log
   equals the unpaced one; a session left paused for over an hour ends the run.
+- **A20 tracing (I2-68):** OpenTelemetry in the service template, switched on by
+  `QS_OTEL_ENDPOINT`: one trace follows a trading request into the job it queues and the
+  feed calls that job makes. DEV runs Jaeger (UI on the lab PC at `127.0.0.1:16686`).
 
 
 - K5 and K6 (C-FR-01 to 06) built by Ali (#145, #154) to unblock Lanes A and B; Lane C keeps the rest.
