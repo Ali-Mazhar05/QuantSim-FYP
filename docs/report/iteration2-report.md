@@ -48,7 +48,7 @@ What is still partial or not proved, by lane:
 - **Lane A:** A-FR-22, the `v0.2.0` promotion to `main`, held for the 23 Dec release.
 - **Lane B:**
   - B-FR-07: the live stream, cut by design (the Replay page polls).
-  - B-NFR-16 (not proved): three consecutive green spine runs; TEST builds 41 and 42 are two.
+  - B-NFR-16 (not proved): three consecutive green spine runs; TEST builds 45 and 46 are two.
 - **Lane C:**
   - C-FR-18 and 20: TEST evidence from Ali.
   - C-FR-21: the host line.
