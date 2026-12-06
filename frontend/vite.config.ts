@@ -6,6 +6,8 @@ import { configDefaults } from 'vitest/config'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // the MSW mocks read the recorded fixtures of contracts/fixtures (C3), outside this folder
+  server: { fs: { allow: ['.', '../contracts/fixtures'] } },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

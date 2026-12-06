@@ -15,3 +15,8 @@ log "CI scripts are committed as executable"
 
 run_in_image "$SHELLCHECK_IMAGE" -- -x -P ci/scripts ci/scripts/*.sh
 log "CI scripts pass ShellCheck"
+
+# The git-flow scripts every PR goes through (A-FR-21): linted, then their routing checked
+run_in_image "$SHELLCHECK_IMAGE" -- -x .claude/skills/quantsim-git-flow/scripts/*.sh
+log "git-flow scripts pass ShellCheck"
+"$(dirname "$0")/pr-routing-check.sh"

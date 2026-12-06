@@ -10,6 +10,7 @@ import EmptyState from '../../components/status/EmptyState'
 import StatusPill from '../../components/status/StatusPill'
 import { useDemoStore } from '../../demo/demoState'
 import { ApiError } from '../../services/api/client'
+import EnsemblePanel from './EnsemblePanel'
 import {
   type Portfolio,
   type TradeLogEvent,
@@ -377,6 +378,8 @@ function Replay({ id }: { id: string }) {
           )}
         </>
       )}
+
+      {portfolio?.env_type === 'simulation' && !failure && <EnsemblePanel portfolio={portfolio} />}
     </div>
   )
 }

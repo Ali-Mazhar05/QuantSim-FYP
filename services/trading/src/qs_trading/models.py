@@ -295,5 +295,52 @@ portfolio_state_current = Table(
     ),
 )
 
+# Ensemble backtests (A20, I2-48): one portfolio's spec over the first K paths of its
+# simulation run. Not projections of the trade log: the rebuild never touches them.
+ensemble = Table(
+    "ensemble",
+    metadata,
+    Column("id", Uuid, primary_key=True, server_default=text("gen_random_uuid()")),
+    Column("portfolio_id", Uuid, ForeignKey("portfolio.id"), nullable=False),
+    Column("job_id", Uuid, nullable=False, unique=True),
+    Column("simulation_run_id", Uuid, nullable=False),
+    Column("paths", Integer, nullable=False),
+    Column("initial_capital", CASH, nullable=False),
+    Column("owner_id", Uuid, nullable=False),
+    _now("created_at"),
+    Column("mean_return", RATIO),
+    Column("median_return", RATIO),
+    Column("min_return", RATIO),
+    Column("max_return", RATIO),
+    Column("p_loss", RATIO),
+    Column("var_95", RATIO),
+    Column("cvar_95", RATIO),
+    Column("distribution_hash", Text),
+    Column("completed_at", DateTime(timezone=True)),
+    CheckConstraint("paths BETWEEN 1 AND 100", name="ensemble_paths_range"),
+    CheckConstraint("initial_capital > 0", name="ensemble_capital_positive"),
+    CheckConstraint("p_loss IS NULL OR p_loss BETWEEN 0 AND 1", name="ensemble_p_loss_share"),
+    CheckConstraint(
+        "(completed_at IS NULL) = (distribution_hash IS NULL)",
+        name="ensemble_completed_with_hash",
+    ),
+    Index("ensemble_portfolio", "portfolio_id"),
+)
+
+ensemble_path = Table(
+    "ensemble_path",
+    metadata,
+    Column("ensemble_id", Uuid, ForeignKey("ensemble.id", ondelete="CASCADE"), nullable=False),
+    Column("path_index", Integer, nullable=False),
+    Column("source_fingerprint", Text, nullable=False),
+    Column("sessions", Integer, nullable=False),
+    Column("final_value", CASH, nullable=False),
+    Column("total_return", RATIO, nullable=False),
+    Column("final_hash", Text, nullable=False),
+    PrimaryKeyConstraint("ensemble_id", "path_index"),
+    CheckConstraint("path_index >= 0 AND sessions >= 1", name="ensemble_path_position_valid"),
+    CheckConstraint("final_value >= 0", name="ensemble_path_value_non_negative"),
+)
+
 # Market's instruments, kept in step by the relay's consumer (qs_template.instrument_ref)
 instrument_ref = instrument_ref_table(metadata)

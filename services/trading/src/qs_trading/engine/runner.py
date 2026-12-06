@@ -16,6 +16,11 @@ memory, writing nothing, up to that ``seq``; the recomputed hash must equal the 
 (else :class:`~qs_trading.engine.core.ResumeMismatch`), and the run then continues with the
 next session. Because every session is a pure function of the spec, the ticks and the
 state before it, a resumed run appends exactly the events an uninterrupted run would have.
+
+**Gate (A20, paced trading).** ``gate``, when given, is awaited with each session's index
+before that session runs; a paced run passes :meth:`qs_trading.pacing.Pacer.wait_for`,
+so the run only goes as far as a replay session's clock. The gate decides when a
+session runs, never what it writes.
 """
 
 from collections.abc import Awaitable, Callable
@@ -34,6 +39,7 @@ from qs_trading.ports.market_environment import (
 __all__ = [
     "ChainHead",
     "EventSink",
+    "Gate",
     "MemorySink",
     "Progress",
     "RunResult",
@@ -42,6 +48,8 @@ __all__ = [
 ]
 
 Progress = Callable[[float], Awaitable[None]]
+Gate = Callable[[int], Awaitable[None]]
+"""Awaited with a session's index before the engine runs it (paced trading)."""
 """Called after each committed session with the share of sessions done (0 to 1)."""
 
 
@@ -119,6 +127,7 @@ async def run_portfolio(
     sink: EventSink,
     *,
     progress: Progress | None = None,
+    gate: Gate | None = None,
 ) -> RunResult:
     """Runs (or resumes) ``spec`` on ``environment`` to the end, committing one session at
     a time to ``sink``. Safe to call again after any failure."""
@@ -131,6 +140,8 @@ async def run_portfolio(
     state, start = engine.replay(head.last_seq, head.last_hash)
     total = len(engine.sessions)
     for index in range(start, total):
+        if gate is not None:
+            await gate(engine.sessions[index].session)
         current = await environment.fingerprint()
         if current != fingerprint:
             raise FingerprintChanged(fingerprint, current)

@@ -33,7 +33,7 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
 | DL-012 | A correlation matrix with unavailable cells | Adopted | Lane C |
 | DL-013 | Path storage limit | Adopted | Lane A |
 | DL-014 | Path values in a plain table | Adopted | team |
-| DL-015 | Service tokens for the feeds | Open | Lane A |
+| DL-015 | Service tokens for the feeds | Resolved by ADR 09 | Lane A |
 | DL-016 | The price window a calibration reads | Adopted | Lane C |
 | DL-017 | Snapshotting ticks at activation | Adopted (deferred) | Lane A |
 | DL-018 | Synthetic ticks are single-price bars | Adopted | Lane A |
@@ -47,6 +47,30 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
 | DL-026 | Lane branch protection | Open | Lane A |
 | DL-027 | Pull requests while Jenkins is down | Adopted | team |
 | DL-028 | Grouping work into fewer pull requests | Adopted | team |
+| DL-029 | Environments that are not ready | Adopted | Lane A |
+| DL-030 | What activation does | Adopted | Lane A |
+| DL-031 | How the feed reads a large window | Adopted | team |
+| DL-032 | Replay session routes and who may use them | Adopted | Lane A |
+| DL-033 | What a replay session stands on | Adopted | Lane A |
+| DL-034 | Position over polling, not SSE | Adopted | team |
+| DL-035 | One calibration resource from queued to stored | Superseded by DL-046 | team |
+| DL-036 | What a calibration refuses, and where | Boundary superseded by DL-046 | team |
+| DL-037 | Calibration without a price source or a fit | Adopted | team |
+| DL-038 | The shape of a run request and what a run starts from | Adopted | team |
+| DL-039 | How a run is stored and reproduced | Adopted | team |
+| DL-040 | VaR and CVaR before K6 is installed | Adopted | team |
+| DL-041 | What the demo-size run costs, and why | Adopted | team |
+| DL-042 | The read API: ticks, dates, fingerprint, lists, quantiles | Adopted | team |
+| DL-043 | Stress scenarios: what they change and how a stressed run is made | Adopted | team |
+| DL-044 | The live feed is held equal to the synthetic fixture in shape, not in prices | Adopted | team |
+| DL-045 | Paths, time steps and seed are chosen on the Configure page | Adopted | team |
+| DL-046 | Calibration refusals are HTTP 422, at submit and on read | Adopted | team |
+| DL-047 | Job durations on the queue route, and a shard pool sized to its CPU quota | Adopted | Lane A |
+| DL-048 | The MSW mocks serve the recorded fixtures of contracts/fixtures | Adopted | team |
+| DL-050 | Demo accounts are seeded on deploy, not created through the admin API | Adopted | Lane C |
+| DL-051 | Studies are scripts that render Markdown, not notebooks | Adopted | Lane C |
+| DL-052 | The K5 recovery report is redrawn with intervals from its stored table | Adopted | Lane C |
+| DL-053 | The token and JWKS fetches get the ServiceClient's retry and breaker rules | Adopted | Lane A |
 
 ---
 
@@ -228,10 +252,12 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
 ### DL-015 Service tokens for the feeds
 
 - **Asked:** do K3 service tokens pass the existing `Authenticator`, or does `libs/qs_template` change?
-- **Status: Open.** `Principal` has no service kind today (`auth.py`).
-- **Working assumption:** Lane B changes nothing in `libs/qs_template` (Lane A owns it, Plan section 2); the
-  HTTP adapters wait for K3, and file adapters over the fixtures are used meanwhile (Plan, "what to do while
-  waiting"). If K3 needs a market-side change, Lane A proposes it.
+- **Resolved (ADR 09, Lane A, 2026-11-20):** a platform-issued service token (`kind: service`, subject
+  `service:<name>`) passes the existing `Authenticator` as a read-only service principal, like a viewer.
+  So the feed, the bars and the correlation API answer it, and activation and replay sessions refuse it.
+  `libs/qs_template` did not need a Lane B change. Tested in
+  `services/market/tests/test_service_token_access.py`; the simulation service sends the token through
+  the K3 service client (`composition.market_sources`).
 
 ### DL-016 The price window a calibration reads
 
@@ -277,7 +303,7 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
 
 ### DL-020 Stubs on DEV for the feeds
 
-- **Asked:** the plan puts fixture-serving stubs on DEV by 25 Nov for Lane A's HTTP adapter.
+- **Asked:** the plan puts fixture-serving stubs on DEV by 25 Nov for Lane A's HTTP adapter. (The market feed has since been built for real in B12; this now applies to the simulation routes only.)
 - **Decided:** no stubs; the feed, activation and run routes answer an explicit 501 until B12, B16 and B18
   build them, and Lane A reads the C3 fixtures meanwhile.
 - **Why:** DEV was unreachable when this was decided (Jenkins host offline), so a stub there could not be
@@ -344,3 +370,447 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
   description that lists its commits. This replaces the guide's "one ADR per pull request" and "about
   400 lines".
 - **Why:** reviewing is the bottleneck with three people; commits keep the step-by-step reading.
+
+### DL-029 Environments that are not ready
+
+- **Asked:** what does the feed or activation do for an environment some of whose instruments have no data
+  yet (status `draft`)? Found while building B12.
+- **Decided:** both refuse with 422 `environment-not-ready`; a `ready` or `active` environment is served.
+- **Why:** `draft` means some instrument has no clean bar in the window (`market_environment` status, set
+  when the environment is created). A feed with a whole instrument missing would hand an engine a market
+  that is not the one the user declared; refusing says so. Reading and activating a ready environment is
+  unchanged. A partly filled window of a *ready* environment is served and its gaps are reported
+  (DL-006).
+- **Affects:** `replay.check_replayable`; the C2 errors in `contracts/README.md`.
+
+### DL-030 What activation does
+
+- **Asked:** what exactly happens on `POST /environments/{id}/activate`? The plan says it freezes the
+  fingerprint and sets the status.
+- **Decided:** in one transaction: compute the fingerprint of the window, count the sessions on which an
+  instrument has no bar, upsert one `environment_activation` row (fingerprint, missing count, who, when),
+  and set the environment's status to `active`. Repeating it re-freezes (a new fingerprint, a new time,
+  still one row). Quants and admins only. The status change is audited like any other change to an
+  environment (who, when, before and after); the frozen fingerprint is in its own row.
+- **Why:** one frozen value per environment is what a consumer needs to compare with each page (DL-004);
+  re-freezing is how a user accepts restated data on purpose. `active` already exists in the status check
+  and was reserved for "used by a replay or a run". A separate audit trigger on the new table would need
+  the audit feed (which formats known tables) to learn it; the status change already records the actor.
+- **Affects:** migration `0004`; `environment_activation`; ADR 08 (fingerprint frozen at activation).
+
+### DL-031 How the feed reads a large window
+
+- **Asked:** a window can hold 100,000 bars; how does a page of 500 to 2,000 ticks stay inside the 2 second
+  target (B-NFR-02)? Found by measuring: the first version took 6.2 s per page for 40 instruments over
+  2,900 sessions.
+- **Decided:** PostgreSQL writes each bar's canonical line (instrument, session, revision and the five
+  adjusted values at column scale) and flags gaps; Python only hashes the lines; only the rows of the
+  page are fetched as values. Both queries run in one `REPEATABLE READ` transaction. The pure
+  `feeds.fingerprint` stays the reference, and a test holds the database's lines and the pure core equal
+  on the same rows.
+- **Why:** the cost was moving every value of the window into Python on every page, then formatting and
+  hashing it. Rendering text in the database and hashing strings is an order of magnitude cheaper and keeps
+  the exact fingerprint of ADR 08 (it still changes on a revision or a restated price). One snapshot means a
+  restatement that commits during a request cannot give a page and a header from different data.
+- **If it is still too slow later:** cache the fingerprint per environment against a database-side
+  checksum of the window; do not weaken what the fingerprint covers.
+- **Measured after that, three more changes:** (1) both queries sort symbols by code point (`COLLATE "C"`),
+  as `feeds.ordered` does, so a database locale that ignores punctuation cannot reorder `BRK.B` and `BRKA`
+  (a test holds it) and the sort is cheaper; (2) the window query groups by session, so a window comes back
+  as about 2,900 texts, not 116,000 rows; (3) a page reads only the sessions its seq range covers, found
+  from the per-session bar counts, instead of sorting the whole window for an `OFFSET`. A cached
+  fingerprint was not built: a restated price changes the data without a trustworthy change marker, so no
+  cheap signal was provably exact.
+- **Affects:** `qs_market/replay.py`, `feeds.canonical_line` and `feeds.fingerprint_of_lines`.
+
+### DL-032 Replay session routes and who may use them
+
+- **Asked:** which routes drive a replay clock, and which role may control it (B-FR-06, B-US-05)? The plan
+  names `POST /replay-sessions` and `GET /replay-sessions/{id}` and says control needs the quant role.
+- **Decided:** `POST /replay-sessions` (create, paused at the first session), `GET /replay-sessions?environment_id=`
+  (newest first), `GET /replay-sessions/{id}`, and one `POST /replay-sessions/{id}/control` with a body
+  `{action: play | pause | speed | seek, speed?, index?}`. Reads need `view_market_data` (every role);
+  create and control need `create_market_environments` (quant, admin), so an analyst and a viewer get 403.
+  Speed is 1, 5 or 20 (422 otherwise; the database also refuses). Seek clamps to the first and last session.
+  Repeating a state (play while playing, the same speed, pause while paused) changes nothing, so a double
+  click cannot lose the fraction of a session that has elapsed. Every change is audited with who made it.
+- **Why:** the Tech Stack document already describes a single `.../control` route; one route with an
+  `action` keeps the typed client small. The list route is what lets a reloaded page find the session it was
+  driving. No new capability was added, because the capability list lives in `libs/qs_template` (Lane A).
+- **Alternatives rejected:** a route per verb (four routes for one idea); a new `control_replay` capability
+  (a change to Lane A's file for no new distinction between roles).
+- **Affects:** `qs_market/api_replay.py`, `replay_sessions.py`, the role matrix test, the Replay page (B20).
+
+### DL-033 What a replay session stands on
+
+- **Asked:** which environments can have a session, and what does a session pin?
+- **Decided:** only a daily replay environment that is **active** (activated, so its data is frozen): any
+  other gets 422 `environment-not-active` (a draft, hourly or synthetic environment keeps the 422 of DL-029).
+  The session stores the activation's fingerprint and the number of sessions in the window at creation. The
+  stored count lets the database bound the anchor (`0 <= anchor_index < session_count`). Every read returns
+  `source_fingerprint` (pinned) and `current_fingerprint` (the environment's frozen value now), so a page can
+  show that the environment was activated again; changes to the data without a new activation show on the
+  `X-Source-Fingerprint` header of each page of ticks, as before. Every read also returns the trading date at
+  the position and the `server_time` the position was computed at, so a page can interpolate between polls.
+- **Why:** a replay of data that is not frozen could change under the viewer; computing the live fingerprint
+  of a 100,000-bar window on every poll would cost about a second (DL-031), so the cheap frozen value is the
+  one compared. The date lookup is one grouped read of the window's dates and stays under half a second on 40
+  instruments over 2,900 sessions (tested).
+- **Affects:** `replay_session` (migration 0005), `replay_sessions.py`, ADR 06 note.
+
+### DL-034 Position over polling, not SSE
+
+- **Asked:** is the stream of positions (B-FR-07, Last-Event-ID resume) built? The plan lists it first in the
+  cut order and says polling is accepted if it is cut.
+- **Decided:** cut. Clients poll `GET /replay-sessions/{id}` every 500 ms to 1 s, and animate between polls
+  from `position`, `speed` and `server_time`.
+- **Why:** the position is a pure function of stored values, so a poll is cheap and always right, survives a
+  restart and works through the Cloudflare tunnel; a long-lived stream adds reconnect state for no change in
+  what the page can show. B-FR-07 stays open as a cut item.
+- **If reversed later:** a stream would only repeat the poll answer; no route changes.
+
+### DL-035 One calibration resource from queued to stored
+
+- **Asked:** the plan says `POST /calibrations` answers 202 and the job completes asynchronously, and also
+  that a refusal is "a 422". A 202 cannot carry a later 422, so where does a client see the outcome?
+- **Decided:** the calibration's id is its job's id. `POST` answers 202 with that id and a `Location`;
+  `GET /calibrations/{id}` returns one shape at every stage: `status` is `queued`, `running`, `succeeded`
+  (with the stored `calibration`), `refused` (with `refusal: {http_status: 422, code, reason}`) or `failed`
+  (with the job's `error`). A refusal is a result of the job, so the poll answers 200; the 422 is the
+  `http_status` inside the refusal. Reads are open to every signed-in role, as the plan's other reads are;
+  the list and its filters come with B18.
+- **Why:** one id for the whole life of the work needs no second lookup, survives a reload and follows the
+  K1 job table the service already has. Returning 422 from a GET of an existing resource would make a
+  finished refusal look like a broken request.
+- **Alternatives rejected:** a separate job id and calibration id (two ids to keep); 422 on the poll;
+  running the fit inside the request (breaks the 800 ms limit and K1).
+- **Affects:** `qs_simulation/calibrations.py`, `api_calibrations.py`, the Calibrations page (B20).
+
+### DL-036 What a calibration refuses, and where
+
+- **Asked:** "refuse under 60 sessions before calling K5": 60 sessions are 59 returns, and K5 refuses fewer
+  than 60 returns. Which check owns which number?
+- **Decided:** the service refuses fewer than 60 **sessions** (`insufficient_history`) before any model is
+  asked. A window of exactly 60 reaches the model, which may refuse it in its own words
+  (`fit_refused`); 61 sessions are the fewest that give a stored fit. The service also refuses a window with
+  a session twice or a close without a logarithm (`invalid_prices`), a bar without an adjusted close
+  (`missing_adjusted_prices`, never a raw price), an unknown instrument (`instrument_not_found`), and a fit
+  that cannot be stored (a parameter or the log-likelihood or AIC that is not finite, or fewer than 60
+  observations, which the table also forbids). A standard error K5 could not compute (NaN) is stored as null.
+  A refusal is returned as the job's result and is not retried; an unreachable price source raises and K1
+  retries it, then marks the job failed with the error.
+- **Why:** the plan's number is a floor on what is asked of K5, K5's own floor is on returns; stating both
+  keeps each owner's rule where it belongs and the boundary is tested, not assumed.
+- **Affects:** `domain/calibration.py`, `calibrations.py`, the `calibration` table's CHECKs.
+
+### DL-037 Calibration without a price source or a fit
+
+- **Asked:** K3 (service tokens) and K5 (fits) are not on `develop`. What does the service do now?
+- **Decided:** the market adapter reads through a one-method `Getter` (`get_json`), which K3's service
+  client has, so nothing here imports K3; wiring it into `build_app` is a small follow-up once K3 merges.
+  Until then a service built without a price source answers 503 `calibration-unavailable` instead of queueing
+  work nobody does. A model with no fitting code (Merton until K5 delivers it, or every model while
+  `qs_quant` is absent) answers 501 at submit. Tests use a reference GBM written from Lane C's formula (7.2)
+  as the stand-in for K5. Idempotency keys are the caller's own: the queue's keys are global, so the service
+  prefixes the caller's user id.
+- **Why:** faking a fit would put invented numbers in a risk model; refusing honestly keeps the contract and
+  the page work unblocked. Scoping keys stops one user's key from returning another user's job.
+- **Not covered until K3 and K5 land:** the circuit breaker and retry of the real client against a live
+  market service (tested here on the adapter's side with injected failures), a real K5 equality test, the
+  service-token path (D14).
+- **Affects:** `adapters/`, `main.build_app(price_source=, calibrator=)`.
+
+### DL-038 The shape of a run request and what a run starts from
+
+- **Asked:** what does `POST /runs` take, and where do the start prices, the correlation matrix and the seed
+  come from? The plan says "validate limits, insert run with idempotency key, enqueue job".
+- **Decided:** `{model, instruments: [{instrument_id, calibration_id}], n_paths, n_steps, seed?,
+  correlation_window?}`. Every calibration must exist, belong to its instrument, be of the run's model and have
+  converged (422 naming each problem). Limits: 20 to 100,000 paths (20 is the least the VaR/CVaR sample
+  accepts), 1 to 2,520 steps, 1 to 40 instruments each once, and at most `max_run_values` prices
+  (paths x steps x instruments, 60 million by default, about 480 MB) so one run cannot exhaust a worker (422
+  `run-too-large`). The start price of each instrument is its adjusted close on the last session of its
+  calibration window, read when the job runs and written to 10 decimals before anything is generated. The
+  correlation matrix is measured over `correlation_window`, by default the overlap of the calibration windows;
+  a single instrument needs no matrix. The seed is drawn by the server when left out and is always returned.
+  Roles: quants and admins launch (`launch_simulations`); every signed-in role reads.
+- **Why:** a calibration already names the instrument, the model and the window the parameters are valid
+  for, so the run neither re-fits nor guesses; the last calibrated close is the price the parameters describe.
+  Rounding the start price before generating is what lets a stored run be regenerated exactly (DL-039).
+- **Affects:** `qs_simulation/runs.py`, `api_runs.py`, the Configure page (B20).
+
+### DL-039 How a run is stored and reproduced
+
+- **Decided:** the run's id is its job's id; the run row is inserted at submit with its storage mode decided
+  (DL-013), and the job writes the instruments, the correlation, the statistics, the per-step quantiles, the
+  paths (when stored in full), the `completed` status and the `sim.completed` event in **one transaction**, so
+  a run is complete and announced or not there at all. A job killed before that leaves nothing and its re-run
+  gives identical statistics. Progress goes out as `sim.progress` events about every tenth. A refusal (an
+  undefined correlation cell, DL-012; a start price that does not exist; an instrument the market does not
+  know; prices that cannot be stored) marks the run `failed` with `code: reason` and a `sim.failed` event and is
+  not retried; any other failure is retried by the queue, and on the last attempt the run is marked failed
+  with the error. `run_correlation.matrix` holds the matrix **as given, before repair**: the repair is
+  deterministic and recorded, so the stored seed, parameters, start prices and matrix regenerate every path bit
+  for bit (tested for all three models and for a matrix that needed repair). Quantiles are stored for every run,
+  the paths only when small. One instrument needs no correlation call.
+- **Why:** a half-written run would show statistics without paths, or paths a portfolio cannot bind to. The
+  stored matrix before repair, not after, is what makes regeneration exact: repairing an already repaired
+  matrix can differ in the last bits.
+- **Affects:** `runs.py`, `run_correlation`, B18 (`GET /runs/{id}/ticks` regenerates from these).
+
+### DL-040 VaR and CVaR before K6 is installed
+
+- **Asked:** K6 (`var_cvar`) is not delivered. Fail runs until it is, or compute it here?
+- **Decided:** the statistics go through a `RiskCalculator` port. It uses K6 when `qs_quant.metrics` is
+  installed, and otherwise the formula of Lane C's specification (7.6): `q = quantile(R, 1 - alpha)` by linear
+  interpolation, `VaR = -q`, `CVaR = -mean(R | R <= q)`, both positive losses, at least 20 returns. The version
+  (`reference-7.6` or K6's) is written in the `sim.completed` event and the job's log line. A test holds the
+  two equal on the same returns the day K6 is installed (it is skipped until then).
+- **Why:** the formula is fully specified and ten lines long, so a run can complete end to end now; a run
+  that could not complete would block the results, the pages and the demo for a ten-line function. K6 stays
+  the owner of the definition (tracker I-04).
+- **Affects:** `adapters/risk.py`, B16 statistics.
+
+### DL-041 What the demo-size run costs, and why
+
+- **Measured** on the development machine (PostgreSQL 17 with TimescaleDB in a container under WSL): the demo
+  run, 5 instruments x 1,000 paths x 252 steps, answers the submit in 55 to 97 ms and completes in about 60 to
+  75 s, and stores 1,260,000 path values. Generating and summarising the paths takes a few seconds; the rest is
+  the database.
+- **Why:** the composite foreign key from `path_value` to `run_instrument` is checked row by row by
+  PostgreSQL. The same 252,000 rows take 13.6 s with the key and 2.0 s without it (about 1.2 s with the primary
+  key alone), so 1.26 million rows spend about a minute on the key. Formatting prices as CSV text for `COPY`
+  (rather than building a decimal per value) was done and helps less than the key costs.
+- **Decided:** keep the key: it is what guarantees a stored path belongs to a run's instrument and goes with it.
+  B-NFR-03 asks that the 10,000 x 252 run completes and is measured, not for a time; Hamza's performance study
+  records that one. The run page shows progress while it works.
+- **If it must be faster** (the end-to-end spine waits on it): replace the key with one set-based check per
+  statement (a constraint trigger over the inserted rows), which keeps the guarantee for about the cost of the
+  insert; or store less (quantiles only). Neither is built; tracker I-31.
+- **Affects:** `runs._store`, `path_value`, the B22 timeouts.
+
+### DL-042 The read API: ticks, dates, fingerprint, lists, quantiles
+
+- **Asked:** how does `GET /runs/{id}/ticks` date a step, order its ticks and name the run, and what do the
+  lists and the quantiles return?
+- **Decided:**
+  - **Ticks.** One page of one path (`path` is required), ordered by `(step, symbol)` with the symbols in
+    code-point order, as the replay feed orders its ticks; `seq` is 1, 2, 3 without gaps over the path. A run
+    that has not completed answers 409 `run-not-complete`; an unknown run or a path past `n_paths` answers 404.
+    A run kept in full is read from `path_value`; a run kept as quantiles is generated again from its seed, and
+    only the shard that holds the path (250 paths) is generated. Both give the same text (tested for GBM, OU and
+    Merton, across the shard joins).
+  - **Dates.** Step 0 is the first NYSE session after the latest `window_end` of the run's calibrations (the day
+    the start prices describe, or the last of them); each next step is the next session; `ts` is that session's
+    close in UTC (DL-019). The calendar is extended to 2045 for long runs. `session` is the step from 0 and
+    `session_date` is null, as the contract says for synthetic ticks.
+  - **Fingerprint.** `xxh3:` and 32 hex digits over the generator version, the run id, model, seed, paths, steps,
+    scenario, the stored correlation matrix (as stored, before repair) and each instrument's start price,
+    parameters and fitting library version. The same on every page and every path of a run; another run, seed or
+    parameter gives another value. `GENERATOR_VERSION` changes whenever the generators would give other prices
+    for the same request.
+  - **Lists.** `GET /runs` and `GET /calibrations` page by cursor in the market's envelope (`items`,
+    `next_cursor`; `limit` default 500, at most 2000), newest first by `(created_at, id)`, so a page never repeats
+    or skips a row that arrives meanwhile (Lane A's review of #80: adding paging later would break callers).
+    `GET /runs` filters by `status` and `instrument`; its status is the one `GET /runs/{id}` shows (a run whose
+    job the queue gave up on is `failed`), and a run not yet generated is found by instrument through its
+    request. `GET /calibrations` lists the **stored fits** only, filtered by `instrument`, `model` and
+    `converged`; a queued or refused calibration is read by its id.
+  - **Quantiles.** `GET /runs/{id}/quantiles?instrument=` returns the stored per-step quantiles
+    (0.01 to 0.99) for each instrument, with the start price; `step` k is tick `session` k - 1. The instrument
+    filter exists because a long run holds up to 40 instruments of 2,520 steps.
+- **Why:** the contract fixes the order, the gap-free `seq` and the timestamp rule; paging must exist from the
+  first release; one shard per page keeps a quantiles-only run cheap to read (a page costs the same as a stored
+  one, measured under 2 s).
+- **Affects:** `reads.py`, `api_runs.py`, `api_calibrations.py`, `domain/calendar.py`; Lane A's synthetic
+  adapter; the Results, Simulations and Create Portfolio pages (B20).
+- **If changed:** the order or the fingerprint is part of the C1 contract: change it with Lane A.
+
+### DL-043 Stress scenarios: what they change and how a stressed run is made
+
+- **Asked:** what exactly do a price shock and a volatility multiplier do to a run, and what is a stressed run?
+- **Decided:**
+  - **Scenarios are rows** (`scenario`: `code`, `name`, `type`, `params`). Two types. They can be added with
+    `POST /scenarios` (quants and admins) or inserted with SQL; no code changes. Two are seeded as examples
+    (migration 0003): `flash_crash` (20% at step 21) and `vol_spike` (three times normal over steps 21 to 63).
+  - **`price_shock`** `{drop, at_step, recovery_steps = 0}`: from step `at_step` every price of every instrument
+    is multiplied by `1 - drop`. With `recovery_steps` above 0 the fall heals in a straight line and is gone at
+    `at_step + recovery_steps`. Steps count from 1 (the first generated step, tick `session` 0).
+  - **`vol_multiplier`** `{multiplier, from_step, to_step}`: the diffusion volatility is `multiplier` times its
+    calibrated value over those steps, both included. It is applied inside the generators (an optional
+    per-step scale), so the Ito correction of GBM and the noise of OU follow the stressed value; Merton's jumps are
+    not scaled. Output with no scale is bit for bit what it was.
+  - **A stressed run** is a derived run: the same model, seed, paths, steps, instruments, start prices, parameters
+    and stored correlation as its parent, read from the parent, with the scenario on top. So it uses the parent's
+    shocks and differs from it only by the stress, and nothing is read from the market. It has `parent_run_id`
+    and `scenario`, its own statistics, quantiles, paths (by the storage rule) and median path, and its ticks
+    carry `scenario`. The parent is never written to (tested byte for byte).
+  - **Refusals:** a parameter out of its bounds is 422 naming the field (`errors: [{field, message}]`); a step
+    beyond the run's length is 422 naming `at_step` or `to_step`; an unknown scenario or parent is 404; a parent
+    that has not completed is 409; viewers and analysts are 403.
+- **Why:** reusing the parent's shocks makes "what did the crash do" a clean difference; scaling sigma where it
+  enters (not by multiplying shocks afterwards) keeps the stressed model a real GBM or OU with a larger sigma.
+- **Affects:** `domain/scenarios.py`, the generators, `stress.py`, `api_scenarios.py`, `reads.py` (ticks and the
+  fingerprint include the scenario), Lane A's stressed portfolio (demo step 4).
+- **If changed:** a new type is a new `type` value, a Pydantic model, a CHECK in the database and an overlay
+  function; the API and the tick feed do not change.
+
+### DL-044 The live feed is held equal to the synthetic fixture in shape, not in prices
+
+- **Asked:** tracker I-16 wanted the live `GET /runs/{id}/ticks` held equal to `synthetic_ticks.json`, as the live replay feed is held equal to the replay fixture. Should the fixture be regenerated from the real generator?
+- **Decided:** no. The fixture stays as it is, and a test (`test_fixture_shape`) runs the real pipeline over the fixture's three names and holds the live ticks equal to it in everything except the random prices and the run's identity: field names and order, `seq`, `session`, `ts` (the real NYSE closes after 2020-12-31), symbols and their order, flat bars, zero volume, path index, price scale, fingerprint form.
+- **Why:** other lanes read the fixture's numbers. Lane A copies it into his demo feed and his tests; Lane C's K5 end-to-end test fits its prices. Changing the numbers would change their tests for no gain: what a consumer depends on is the shape, and the fixture says it is illustrative, seeded and not a recorded run. The replay fixture is different: its prices are recorded data, so the live feed equals it exactly.
+- **If changed:** regenerating the fixture from the real generator is additive for Lane A (his copy is a file) but would need Lane C's end-to-end test and Lane A's bundled copy updated in the same change.
+
+### DL-045 Paths, time steps and seed are chosen on the Configure page
+
+- **Asked:** the API accepts any run size within its limits, but the page sent a fixed 1,000 paths of 252
+  steps. Should a user choose?
+- **Decided:** yes. Configure takes paths and time steps (defaults 1,000 and 252, with 1 month, 1 quarter,
+  1 year and 5 year shortcuts) and an optional seed. Bounds and the deployment's cap on values come from a new
+  `GET /api/simulation/limits`, so the page repeats no number the server owns; a run over the cap cannot be
+  started, and a run too large to store in full says so. The idempotency key follows the request: the same
+  settings retried reuse it, changed settings get a new one. Server-drawn seeds are now below 2^53, so a
+  browser shows them exactly and they can be typed back to repeat a run; the results page shows the seed.
+- **Why:** a simulation tool whose size cannot be changed is limiting; a 63-bit seed was silently rounded
+  by JavaScript, so a seed read in the browser did not reproduce its run. Runs stored with a larger seed are
+  still reproduced by the server; the page does not show a seed it cannot show exactly.
+- **Affects:** ADR 06 (a further UI addition), `api_limits.py`, `runs.py`, the Configure and Results pages.
+
+### DL-046 Calibration refusals are HTTP 422, at submit and on read
+
+- **Asked:** B-FR-09's acceptance test says fewer than 60 sessions "gives 422 insufficient_history" and OU on
+  a random walk "gives 422 with K5's reason", and the plan's architecture says "a result with refusal_reason
+  becomes a 422". DL-035 answered both as a 200 poll with the 422 inside the body, and DL-036 let a window of
+  exactly 60 sessions reach the model, which refused it as `fit_refused`, while the table's CHECK needs
+  `n_obs >= 60`. Should the HTTP status itself be 422, and where is the boundary?
+- **Decided:** the status is 422 with an `application/problem+json` body carrying `code` and `reason`.
+  `POST /calibrations` counts the window's NYSE sessions on the calendar the service already uses for run
+  dates (no price is fetched) and refuses a window shorter than the model needs with 422
+  `insufficient_history` (`type` `urn:quantsim:problem:insufficient-history`, plus `sessions`,
+  `required_sessions`, `instrument_id`, `model`); nothing is queued. A refusal only the job can find (fewer
+  bars than sessions, a bad close, an unknown instrument, K5's own refusal such as OU's `not_mean_reverting`)
+  makes `GET /calibrations/{id}` answer 422 once the job has refused (`type`
+  `urn:quantsim:problem:<code>`, `title` "Calibration refused", `detail` = `reason`, plus `calibration_id`,
+  `instrument_id`, `model`); queued, running, succeeded and failed still answer 200. The floor is counted in
+  returns, as K5 and the table count it: GBM and OU need 60 returns, so 61 sessions; Merton needs 500, so 501.
+  60 sessions (59 returns) are now `insufficient_history` before the model is asked, not `fit_refused`. A K5
+  reason that starts `insufficient_history:` keeps that code; any other K5 refusal is `fit_refused` with K5's
+  words. A window the calendar does not cover (before its first session) is left to the job.
+- **Why:** the plan's architecture section says a refusal becomes a 422 and its acceptance tests test the
+  status; a client that switches on the status alone (the typed client throws on any 4xx) then sees every
+  refusal the same way. Counting in returns makes the service, K5 and the CHECK agree on one number, so no
+  window can pass one check and fail the next.
+- **Alternatives rejected:** keeping the 200 poll (DL-035; contradicts the plan); fetching the bars at submit
+  (a market round trip inside the 800 ms budget, and still not final until the fit); accepting 60 sessions by
+  reading the close before the window (changes the window a fingerprint covers, DL-016).
+- **Affects:** `domain/calibration.py` (`MIN_OBSERVATIONS`, `min_sessions`), `domain/calendar.py`
+  (`sessions_between`), `calibrations.py` (`check_history`, `refusal_problem`), `api_calibrations.py`, the
+  Configure page (shows the problem's reason), the MSW calibration handlers. Supersedes DL-035's "the poll
+  answers 200" and DL-036's 60-session boundary.
+
+### DL-047 Job durations on the queue route, and a shard pool sized to its CPU quota
+
+- **Asked:** B-NFR-13 asks for job duration to be exposed, not only logged; B-NFR-14 asks for one core kept
+  for the API. DL-024 left both open. The pool was `os.cpu_count() - 1`, which in a container counts the
+  host's cores, not the container's quota.
+- **Decided:** `GET /api/simulation/admin/queue` (admin only) reports, per job kind, `durations`: the count,
+  p50, p95 and max of `finished_at - started_at` (the last attempt) over the jobs that finished (succeeded or
+  failed) in the last 24 hours, with `window_hours`. The shard pool is the smallest of the host's CPU count,
+  the affinity mask and the cgroup quota (cgroup v2 `cpu.max` or v1 `cfs_quota_us`), rounded down to whole
+  cores, less `QS_API_RESERVED_CORES` (default 1), never below one; `QS_SHARD_WORKERS` still overrides.
+  Compose caps the simulation API at `${SIMULATION_CPUS:-2}` CPUs (0.5 reserved) and the worker at
+  `${SIMULATION_WORKER_CPUS:-2}` (1 reserved), beside their memory limits and `OMP_NUM_THREADS=1`.
+- **Why:** the admin route already reads the job table for queue depth, so durations need no metrics stack;
+  a scraper or a person reads both from one place. A pool sized from the host would start more processes
+  than the quota lets run, and they would compete with the API in the same container on DEV.
+- **Affects:** `api_admin.py`, `resources.py`, `settings.py` (`api_reserved_cores`), `composition.py`, the
+  simulation blocks of `deploy/compose/docker-compose.yml`. Answers DL-024 for the simulation service.
+
+### DL-048 The MSW mocks serve the recorded fixtures of contracts/fixtures
+
+- **Asked:** K4 says "MSW handlers built from contracts/fixtures/", but the handlers served hand-written
+  TypeScript data. Which data should a page see with the backend off?
+- **Decided:** where a recorded fixture exists for an endpoint, the handler serves it as committed: the
+  environment tick pages (`replay_ticks_2020.json`, with its fingerprint header), the daily candles of its five
+  names, `POST /correlations` (`correlation_rolling_60_5.json`) and a run's path ticks
+  (`synthetic_ticks.json`). Endpoints with no recorded answer (environment list, calibrations, runs, quantiles,
+  limits, scenarios, replay sessions, risk) keep hand-written data, aligned to the recorded environment's id,
+  window and instruments. The files are imported as text (`?raw`), and `vite.config.ts` allows reading
+  `../contracts/fixtures`.
+- **Why:** pages then render the same bytes the contract tests of Lanes A and C read, so a fixture change
+  shows in the page tests too; hand-writing an answer no fixture records keeps every page testable.
+- **Affects:** `frontend/src/test/mocks/`, `frontend/src/hooks/README.md`, `frontend/vite.config.ts`.
+
+### DL-050 Demo accounts are seeded on deploy, not created through the admin API
+
+- **Asked:** C-FR-19 (Plan, Lane C guide) says the demo accounts (quant, analyst, viewer) exist on TEST,
+  "created through the platform admin API". Should Lane C create them by calling the admin API?
+- **Decided:** no. The platform's `seed-test-users` command creates or updates `test.admin`, `test.quant`,
+  `test.analyst` and `test.viewer` on every DEV and TEST deploy (`deploy/compose/docker-compose.yml`, run
+  when `TEST_USERS_PASSWORD` is set). The password is only in the encrypted secrets
+  (`deploy/secrets/dev.enc.env`, `test.enc.env`); nothing in the repository holds it. The requirement's proof
+  is unchanged: each account signs in on TEST and `GET /api/platform/auth/me` shows its role.
+- **Why:** accounts made once through the admin API drift: a reset database or a changed role leaves TEST
+  without them, and the live checks and the Playwright gate that sign in as `test.*` would fail for a reason
+  that is not a defect. Seeding on deploy makes them a known state of every environment and keeps the
+  password out of scripts. The command goes through the same account service and audit as the admin API.
+- **Affects:** C-FR-19 row of `docs/report/lane-c.md` (states the change), `qs_platform.accounts.seed_test_users`,
+  the deploy compose file, `ci/scripts/*-live-check.sh` and the Playwright gate.
+- **If changed:** creating them through the admin API instead needs an admin token in the pipeline and a
+  step that tolerates accounts that already exist; the passwords would then no longer reset on deploy.
+
+### DL-051 Studies are scripts that render Markdown, not notebooks
+
+- **Asked:** the Lane C guide names notebooks for the studies (`notebooks/tda-validation.ipynb` for C-FR-17,
+  `notebooks/performance.ipynb` for C-FR-21, `notebooks/calibration-recovery.ipynb` for the K5 recovery
+  study of §7.5). Should they be notebooks?
+- **Decided:** no. Each study is a typed Python script that writes a Markdown report with its figures:
+  `services/risk/studies/tda_validation.py` writes `docs/report/tda-validation.md`,
+  `services/risk/studies/performance.py` writes `docs/report/performance.md`, and
+  `libs/qs_quant/studies/recovery_study.py` writes `docs/report/k5-recovery.md`. A reduced run of each is a
+  CI test (`test_validation_study.py`, `test_performance_study.py`, `tests/calibration/test_recovery.py`).
+  There is no `notebooks/` folder.
+- **Why:** a script is linted, type-checked and run by CI like the rest of the code, so the reported numbers
+  come from the code on `develop` and cannot silently go stale; a notebook's stored outputs can disagree with
+  its cells, diffs of `.ipynb` are unreadable in review, and it would need Jupyter in the workspace. The
+  rendered Markdown goes straight into the report chapters, which is what the guide asks the notebooks to feed.
+- **Affects:** C-FR-17, C-FR-21 and the K5 recovery rows of `docs/report/lane-c.md`, which cite the script
+  and its Markdown as the evidence.
+- **If changed:** a notebook can import the same study functions and render them; the scripts stay the
+  source of the numbers.
+
+### DL-052 The K5 recovery report is redrawn with intervals from its stored table
+
+- **Asked:** C-NFR-14 needs an uncertainty and a sample size on every reported estimate, and the K5 recovery
+  coverages were bare percentages. Must the 7-minute study be rerun to add intervals?
+- **Decided:** no. Each coverage now carries its hits out of n and a 95% Wilson score interval, and the report
+  names the parameters whose lower bound sits under the pass bar. `recovery_study.py --rerender` redraws the
+  report from the table it already holds: a coverage is hits/50 printed as a whole percent, which gives the hit
+  count exactly (the parser refuses a value that does not round-trip). The pass rule is the guide's, on the
+  point coverage. A full run prints the same columns.
+- **Why:** the study is seeded and deterministic, so a rerun would reproduce the same counts; redrawing changes
+  no number and costs seconds. Wilson rather than the Wald interval because coverages of 48 to 50 out of 50
+  are typical, where Wald collapses to a point or leaves [0, 1].
+- **Affects:** `libs/qs_quant/tests/calibration/recovery.py` (`wilson_interval`, `parse_table`),
+  `libs/qs_quant/studies/recovery_study.py`, `docs/report/k5-recovery.md`.
+- **If changed:** a different interval (Clopper-Pearson) is a change to `wilson_interval` and a `--rerender`.
+
+### DL-053 The token and JWKS fetches get the ServiceClient's retry and breaker rules
+
+- **Asked:** A-NFR-09 wants a timeout, a retry budget and a circuit breaker on every remote call. The K3
+  `ServiceClient` had all three, but the kit's own two calls, the service-token fetch and the JWKS fetch, had a
+  timeout only. Which rules should they follow?
+- **Decided:** the same ones, through one helper, `send_guarded` with a `RetryBudget` and a `CircuitBreaker`
+  (`qs_template.service_client`). No answer (connect error, timeout) and 429, 502, 503, 504 are retried and
+  count against the breaker; another 5xx counts but is not retried; a 4xx is neither; an open breaker fails the
+  call without sending it. Budgets: the token fetch 2 retries from 0.2 s (capped at 2 s), the JWKS fetch 2
+  retries from 0.1 s (capped at 1 s) because it runs inside a request. Each provider instance has its own
+  breaker (5 failures, 30 s). Failures surface exactly as before: a 503 `service-token-unavailable`, and for
+  JWKS the cached keys, or a 503 `auth-unavailable` when there are none.
+- **Why:** one rule set for every remote call is what the requirement asks and what a reviewer can check in
+  one place; a 4xx (refused credentials, a wrong URL) does not get better with retries.
+- **Affects:** `libs/qs_template/src/qs_template/service_client.py`, `libs/qs_template/src/qs_template/auth.py`,
+  `libs/qs_template/tests/test_remote_call_guards.py`.
+- **If changed:** budgets and breaker thresholds are constructor arguments (`budget=`, `breaker=`) of
+  `ClientCredentialsToken` and `JwksCache`.

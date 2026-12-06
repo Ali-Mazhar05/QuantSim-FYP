@@ -62,9 +62,10 @@ def fit_merton(
     returned). k = 5.
 
     Refused (never raised) for fewer than 500 returns, a constant series, invalid input
-    or options, or a likelihood that cannot be evaluated. Reference: Merton (1976),
-    "Option pricing when underlying stock returns are discontinuous", J. Financial
-    Economics 3, 125-144; Press (1967) for the likelihood.
+    or options, or a likelihood that cannot be evaluated.
+
+    Reference: Merton (1976), "Option pricing when underlying stock returns are
+    discontinuous", J. Financial Economics 3, 125-144; Press (1967) for the likelihood.
     """
     prepared = prepare(log_returns, "log_returns", model="merton", dt=dt)
     if isinstance(prepared, FitResult):
@@ -106,7 +107,12 @@ def log_density(
 
     Given j jumps, the step's log return is Gaussian with mean
     (mu - sigma^2/2 - lam kbar) dt + j mu_j and variance sigma^2 dt + j sigma_j^2, and j
-    has the Poisson(lam dt) weight e^{-lam dt} (lam dt)^j / j!.
+    has the Poisson(lam dt) weight e^{-lam dt} (lam dt)^j / j!:
+
+        ln f(r) = logsumexp_j [ -lam dt + j ln(lam dt) - ln j! + ln phi(r; m_j, v_j) ]
+
+    Reference: Merton (1976), J. Financial Economics 3, 125-144; Press (1967),
+    "A compound events model for security prices", J. Business 40(3), 317-335.
     """
     mu, sigma, lam, mu_j, sigma_j = (float(v) for v in theta)
     with np.errstate(all="ignore"):
@@ -130,7 +136,11 @@ def neg_log_likelihood(
     log_factorials: NDArray[np.float64],
 ) -> float:
     """-log L = -sum ln f(r_t) of (mu, sigma, lam, mu_j, sigma_j), or a large penalty where
-    it is not finite (so the optimiser backs off instead of failing)."""
+    it is not finite (so the optimiser backs off instead of failing).
+
+    Reference: Merton (1976), J. Financial Economics 3, 125-144; Press (1967) for the
+    likelihood of the compound Poisson-Gaussian mixture.
+    """
     with np.errstate(all="ignore"):
         total = float(np.sum(log_density(theta, r, dt, jumps, log_factorials)))
     return -total if math.isfinite(total) else _PENALTY

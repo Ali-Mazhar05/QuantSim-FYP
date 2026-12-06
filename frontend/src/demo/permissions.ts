@@ -125,7 +125,6 @@ const PAGE_CAPABILITY: [RegExp, Capability][] = [
   [/^\/trading\/strategies\/[^/]+$/, 'create_strategies'],
   [/^\/trading\/portfolios\/new$/, 'create_portfolios'],
   [/^\/risk\/stress-testing$/, 'run_stress_test'],
-  [/^\/risk\/tda-analysis$/, 'run_tda'],
   [/^\/risk\/attribution$/, 'compute_metrics'],
   [/^\/ml\/features$/, 'compute_metrics'],
   [/^\/ml\/(models|news-extraction)$/, 'manage_models'],

@@ -4,6 +4,54 @@ A dated record of what was delivered, decided and found, newest first. Task ids 
 to [iteration-plan.md](iteration-plan.md). Every entry links to the evidence in the
 repository or in Jenkins.
 
+## 2026-12-05
+
+**Delivered (Iteration 2, Lane A stretch, task A20):**
+
+- **A20 ensemble backtest (I2-48):** a simulation portfolio's spec runs over the first K
+  paths (1 to 100) of its run as an `engine.ensemble` job; each path is stored as it
+  finishes, so a retried job resumes. Served with P(loss), mean, median, VaR and CVaR at
+  95 % (K6, from 20 paths) and a histogram of terminal returns; a `distribution_hash`
+  shows that the same seed gives the same distribution. New tables `ensemble` and
+  `ensemble_path` (migration 0004); panel on Trade Replay for simulation portfolios.
+- **A20 paced trading (I2-49):** a replay portfolio's run can be bound to a market replay
+  session (`replay_session_id` on the run submit); the worker waits for the session clock
+  before each session, so pause and play hold and release the portfolio. The paced log
+  equals the unpaced one; a session left paused for over an hour ends the run.
+- **A20 tracing (I2-68):** OpenTelemetry in the service template, switched on by
+  `QS_OTEL_ENDPOINT`: one trace follows a trading request into the job it queues and the
+  feed calls that job makes. DEV runs Jaeger (UI on the lab PC at `127.0.0.1:16686`).
+
+**Delivered (Iteration 2, Lane C), each through `lane/c-quant` into `develop` and verified on DEV:**
+
+- **Task 2 (#231, #232, build 139):** the risk image with the TDA library.
+- **Task 3 (#233, #234, build 140):** the TDA maths core.
+- **Task 4 (#235, #236, build 141):** `risk_db`.
+- **Task 5 (#238, #239, build 144):** the DEV data coverage report; 40 of 40 names pass.
+- **Task 6 (#240, #241, build 145):** the TDA job and submit.
+- **Task 7 (#242, #243, build 146):** the read API and role matrix.
+- **Task 8 (#244, #245, build 147):** transitions and event contracts.
+- **Task 10 (#246, #247, build 148):** the risk live check on every DEV deploy.
+- **Task 11 (#248, #249, build 149):** the TDA page on the risk API.
+- **Task 11b (#250, #251, builds 150 and 151):** the TDA step in the DEV gate.
+- **Task 12 (#252, #253, build 152):** the TDA validation study.
+- **Task 13 (#254, #255, build 153):** the C22 dataset and comparison. Ali's DEV and TEST runs are
+  to come.
+- **Task 14 (#256, #257, build 154):** the performance study. The host line is to come.
+- **Tasks 15 and 16 (#258, #259, build 155):** the Lane C chapter (`docs/report/lane-c.md`) and the report assembly
+  (`docs/report/iteration2-report.md`, `docs/diagrams/engine-sequence.md`,
+  `docs/diagrams/job-states.md`). Each lists its remaining gaps at the end.
+- **Review fixes (#262, #263, build 156):** after a review of the whole lane against the plan, a
+  resumed analysis fails if the market's data changed, and a range with no window fails with a
+  reason; ADR 07 amended (D6, D10). Risk content hash `db9f38d08846`.
+- **Evidence and handover:** the chapter's evidence (build 155's live-check line, the 40-name counts,
+  the page screenshot, the disclosure) and `docs/lane-c-completion.md`, the brief for Ali and Afnan.
+
+## 2026-12-01
+
+- K5 and K6 (C-FR-01 to 06) built by Ali (#145, #154) to unblock Lanes A and B; Lane C keeps the rest.
+- **Task 1 (#229):** ADRs 07 and 10, the ADR 06 amendment and the Lane C chapter outline.
+
 ## 2026-11-22
 
 **Delivered (Iteration 2, contract K6, into `develop` by #145)**
@@ -25,6 +73,24 @@ repository or in Jenkins.
   50-replication recovery study (`docs/report/k5-recovery.md`); no input makes a fit
   raise. SciPy and statsmodels come through the `qs-quant[calibration]` extra, so the
   trading image stays NumPy-only. Consumer: B15 calibration (Lane B).
+
+**Delivered (Iteration 2, Lane B: replay, simulation and the frontend kit)**
+- **Into the lane:** #155 develop into the lane, #162 K4 review follow-ups and ADRs Accepted
+  (into `develop`), #78 B10 path generators, #177 B12 replay feed and activation, #179 B14
+  simulation database, #180 B13 replay sessions.
+- **Merged after Jenkins:** B15 calibration on the real K5 (#181), B16 Monte Carlo on K6 and the K3
+  service client (#186), B18 read API with lists, quantiles and path ticks (#187), B17 stress scenarios
+  (#188), and the pages on the typed client with the Create Portfolio run picker, the simulation diagram
+  and the queue depth route (#189). The Lane B demo spine is in `develop` (#183); Market Data controls
+  (B02) are in their own pull request.
+- **Verified:** market 601 tests with the recorded corpus (120 real-data), simulation 427, frontend 21
+  files and 194 tests; every migration applies, reverses and applies again.
+- **Found:** a single fixed seed gave z = -3.4 on a correct Merton generator, so statistical tests use
+  seed sweeps; the 1,260,000-row demo run costs 13.6 s per 252,000 rows in foreign-key checks (DL-041).
+- **Decided:** DL-042 (read API) and DL-043 (stress scenarios); DL-015 resolved by ADR 09 (service
+  tokens). Report chapter: `docs/report/lane-b.md`.
+- **Not yet:** the Lane B demo spine has not run on TEST (needs the simulation service deployed); the
+  real-data market tests passed locally (601 of 601 with the corpus).
 
 ## 2026-11-20
 

@@ -124,6 +124,9 @@ def ou_jacobian(a: float, b: float, s: float, dt: float) -> NDArray[np.float64]:
     dkappa/db = -1 / (b dt); dtheta/da = 1 / (1 - b); dtheta/db = a / (1 - b)^2;
     dg/db = (2 dkappa/db (1 - b^2) + 4 kappa b) / (1 - b^2)^2;
     dsigma/db = s dg/db / (2 sqrt(g)); dsigma/ds = sqrt(g).
+
+    Reference: Casella and Berger (2002), Statistical Inference, 2nd ed., section 5.5.4
+    (the multivariate delta method, Cov(g(x)) = J Cov(x) J').
     """
     kappa = -math.log(b) / dt
     one_minus_b2 = 1 - b * b

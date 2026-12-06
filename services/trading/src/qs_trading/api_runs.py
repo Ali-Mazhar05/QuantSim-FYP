@@ -5,6 +5,9 @@ Signed-in users (any role):  GET /portfolios/{id}/runs/{job_id},
                              GET /portfolios/{id}/events
 
 A POST only queues the ``engine.run`` job and answers 202 with its id; the worker runs it.
+An optional body ``{"replay_session_id": ...}`` paces the run by a replay session of the
+market service (A20, see :mod:`qs_trading.pacing`); only a replay portfolio can be paced
+(409 ``urn:quantsim:problem:not-a-replay``).
 The ``Idempotency-Key`` header makes a retried submit return the same job. Without one a
 portfolio has a single run job, so a repeated POST also returns it. A portfolio runs one
 job at a time: a new key while another run job of the portfolio is queued or running is
@@ -19,12 +22,20 @@ next page (``null`` on the last), so a page costs the same however deep it is.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, status
 
 from qs_template.auth import Authenticator, Capability, Principal
 from qs_trading.api_portfolios import PORTFOLIO_NOT_FOUND
 from qs_trading.api_store import RunInProgress, StoreDependency, TradingStore
-from qs_trading.schemas import EventPage, RunAccepted, RunOut, not_found, run_in_progress
+from qs_trading.schemas import (
+    EventPage,
+    RunAccepted,
+    RunCreate,
+    RunOut,
+    not_a_replay,
+    not_found,
+    run_in_progress,
+)
 
 RUN_NOT_FOUND = not_found("Run")
 
@@ -64,10 +75,18 @@ def build_run_routers(*, auth: Authenticator, store: StoreDependency) -> list[AP
         request: Request,
         response: Response,
         idempotency_key: IdempotencyKey = None,
+        body: Annotated[RunCreate | None, Body()] = None,
     ) -> RunAccepted:
-        await known(store, portfolio_id)
+        found = await store.get_portfolio(portfolio_id)
+        if found is None:
+            raise PORTFOLIO_NOT_FOUND
+        paced_by = None if body is None else body.replay_session_id
+        if paced_by is not None and found.env_type != "replay":
+            raise not_a_replay()
         try:
-            accepted = await store.submit_run(portfolio_id, idempotency_key)
+            accepted = await store.submit_run(
+                portfolio_id, idempotency_key, replay_session_id=paced_by
+            )
         except RunInProgress as exc:
             raise run_in_progress(exc.job_id) from None
         response.headers["Location"] = request.url_for(
