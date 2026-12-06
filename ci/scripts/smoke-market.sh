@@ -3,13 +3,17 @@
 #   usage: smoke-market.sh <env>        (deploy/env/<env>.env is loaded for the settings)
 #
 # 1. /api/market/ready through the gateway: database and Redis reachable.
-# 2. Only where the fixture vendor is configured (MARKET_VENDOR=fixture, DEV) and the
-#    stack is on this Docker host: seed the instrument master, run one manual run of AAPL
-#    over the recorded window, and check the run report. The run goes through the API when
+# 2. Where the stack is on this Docker host and something fills in prices (the fixture
+#    vendor, or the ingestion scheduler, which runs on TEST only): seed the instrument
+#    master, the 40-name starting universe. It is idempotent and asks the vendor for
+#    nothing; with the real vendor the next scheduled run backfills a new name from
+#    INGEST_BACKFILL_START. ACC and PROD run no scheduler, so their instruments stay as added.
+# 3. Only where the fixture vendor is configured (MARKET_VENDOR=fixture): run one manual
+#    run of AAPL over the recorded window, and check the run report. The run goes through the API when
 #    SMOKE_ADMIN_USER and SMOKE_ADMIN_PASSWORD are set (an admin login), otherwise through
 #    `python -m qs_market run-once` in the market container, which exercises the same
 #    pipeline, database and vendor adapter without needing a token.
-# Environments with the real vendor stop after step 1: a smoke test must not spend the
+# Environments with the real vendor stop after step 2: a smoke test must not spend the
 # shared Tiingo budget.
 source "$(dirname "$0")/lib.sh"
 
@@ -28,20 +32,23 @@ log "checking $base/ready"
 retry "$ATTEMPTS" "$DELAY" ready || die "market service is not ready (database or Redis unreachable)"
 log "market ready"
 
-if [[ "${MARKET_VENDOR:-fixture}" != "fixture" ]]; then
-  log "market vendor is ${MARKET_VENDOR}, skipping the manual run (it would spend the shared budget)"
-  exit 0
-fi
 if [[ "$COMPOSE_TARGET" != "local" ]]; then
-  log "market stack is not on this Docker host, skipping the manual run"
+  log "market stack is not on this Docker host, skipping the seed and the manual run"
   exit 0
 fi
 
 container="$QS_PROJECT-market-1"
 inside() { docker exec "$container" "$@"; }
 
-log "seeding the instrument master (safe to repeat)"
-inside python -m qs_market.seed >/dev/null || die "seeding the instrument master failed"
+if [[ "${MARKET_VENDOR:-fixture}" == "fixture" || "${QS_INGEST_SCHEDULER_ENABLED:-false}" == "true" ]]; then
+  log "seeding the instrument master (safe to repeat)"
+  inside python -m qs_market.seed >/dev/null || die "seeding the instrument master failed"
+fi
+
+if [[ "${MARKET_VENDOR:-fixture}" != "fixture" ]]; then
+  log "market vendor is ${MARKET_VENDOR}, skipping the manual run (it would spend the shared budget)"
+  exit 0
+fi
 
 # Reads a run report (JSON) on stdin: the run must have succeeded
 report_succeeded() {
