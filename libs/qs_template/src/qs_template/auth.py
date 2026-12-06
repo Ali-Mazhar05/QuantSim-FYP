@@ -34,6 +34,7 @@ from jwt import PyJWK
 from qs_template.config import ServiceSettings
 from qs_template.errors import ServiceError
 from qs_template.logging import get_logger
+from qs_template.service_client import CircuitBreaker, RetryBudget, send_guarded
 
 log = get_logger(__name__)
 
@@ -227,12 +228,20 @@ class StaticKeys:
             raise _unauthenticated("The token was signed with an unknown key.") from None
 
 
+class KeysUnavailable(Exception):
+    """The signing keys could not be fetched (the cause is the message)."""
+
+
 class JwksCache:
     """Public signing keys fetched from the Platform service and kept in memory.
 
     Keys are refreshed after ``ttl_seconds``, and immediately when a token names a key
     that is not cached (key rotation), at most once every ``min_refresh_seconds`` so a
     flood of bad tokens cannot hammer the Platform service.
+
+    The fetch has a timeout, a small retry budget (it runs inside a request) and a circuit
+    breaker (A-NFR-09, :func:`~qs_template.service_client.send_guarded`). A fetch that
+    still fails, or that the open breaker refuses, keeps the cached keys.
     """
 
     def __init__(
@@ -243,9 +252,15 @@ class JwksCache:
         ttl_seconds: float = 600,
         min_refresh_seconds: float = 30,
         timeout_seconds: float = 3,
+        budget: RetryBudget | None = None,
+        breaker: CircuitBreaker | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._url = url
         self._client = client or httpx.AsyncClient(timeout=timeout_seconds)
+        self._budget = budget or RetryBudget(retries=2, backoff_seconds=0.1, max_backoff_seconds=1)
+        self._breaker = breaker or CircuitBreaker()
+        self._sleep = sleep
         self._ttl = ttl_seconds
         self._min_refresh = min_refresh_seconds
         self._keys: dict[str, PyJWK] = {}
@@ -265,12 +280,23 @@ class JwksCache:
         except KeyError:
             raise _unauthenticated("The token was signed with an unknown key.") from None
 
+    @property
+    def breaker(self) -> CircuitBreaker:
+        return self._breaker
+
     async def _refresh(self) -> None:
         try:
-            response = await self._client.get(self._url)
+            response = await send_guarded(
+                lambda: self._client.get(self._url),
+                target=self._url,
+                budget=self._budget,
+                breaker=self._breaker,
+                fail=KeysUnavailable,
+                sleep=self._sleep,
+            )
             response.raise_for_status()
             document: dict[str, Any] = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
+        except (KeysUnavailable, httpx.HTTPError, ValueError) as exc:
             log.warning("could not fetch signing keys", url=self._url, error=str(exc))
             # Keep serving with the keys already cached; fail closed if there are none
             self._fetched_at = time.monotonic()

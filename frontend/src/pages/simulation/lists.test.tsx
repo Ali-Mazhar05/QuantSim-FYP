@@ -86,7 +86,32 @@ describe('Models page', () => {
     expect(screen.getByText('Regime Switching')).toBeInTheDocument()
   })
 
-  it('shows an error in words and still lists the models', async () => {
+  it('shows loading while the runs are counted', () => {
+    server.use(http.get(`${SIMULATION}/runs`, () => delay('infinite')))
+    renderPage(<Models />)
+    expect(screen.getByTestId('usage-gbm')).toHaveTextContent('Counting runs…')
+    expect(screen.getByTestId('usage-merton')).toHaveTextContent('Counting runs…')
+  })
+
+  it('shows the empty state: no runs of any model yet', async () => {
+    server.use(http.get(`${SIMULATION}/runs`, () => HttpResponse.json({ items: [], next_cursor: null })))
+    renderPage(<Models />)
+    await waitFor(() => expect(screen.getByTestId('usage-gbm')).toHaveTextContent('0 runs'))
+    expect(screen.getByTestId('usage-merton')).toHaveTextContent('0 runs')
+    expect(screen.getByTestId('usage-ou')).toHaveTextContent('0 runs')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows a server error (5xx) in words and still lists the models', async () => {
+    server.use(http.get(`${SIMULATION}/runs`, () => problem(500, 'The simulation service failed')))
+    renderPage(<Models />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The simulation service failed')
+    expect(alert).toHaveAttribute('data-kind', 'server')
+    expect(screen.getByText('Ornstein-Uhlenbeck')).toBeInTheDocument()
+  })
+
+  it('shows a 403 in words and still lists the models', async () => {
     server.use(http.get(`${SIMULATION}/runs`, () => problem(403, 'Your role may not view this')))
     renderPage(<Models />, 'Viewer')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
@@ -117,6 +142,14 @@ describe('Simulations page', () => {
     server.use(http.get(`${SIMULATION}/runs`, () => problem(403, 'Your role may not view this')))
     renderPage(<SimulationsList />, 'Viewer')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
+  })
+
+  it('shows a server error (5xx) in words', async () => {
+    server.use(http.get(`${SIMULATION}/runs`, () => problem(503, 'The simulation service is unavailable')))
+    renderPage(<SimulationsList />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The simulation service is unavailable')
+    expect(alert).toHaveAttribute('data-kind', 'server')
   })
 
   it('tells a role that cannot launch why New Simulation is off', async () => {

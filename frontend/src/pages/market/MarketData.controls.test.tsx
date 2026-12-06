@@ -232,6 +232,32 @@ describe('Market Data controls', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Your role may not read this series')
   })
 
+  it('shows a server error (5xx) on the series in words, not an empty chart', async () => {
+    backend()
+    server.use(http.get(`${MARKET}/instruments/:id/candles`, () => problem(500, 'The market service failed')))
+    renderPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The market service failed')
+    expect(screen.queryByText('No observations yet')).not.toBeInTheDocument()
+  })
+
+  it('shows loading, the empty state, a 5xx and a 403 on the instrument list', async () => {
+    server.use(http.get(`${MARKET}/instruments`, () => delay('infinite')))
+    const loading = renderPage()
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    loading.unmount()
+    server.use(http.get(`${MARKET}/instruments`, () => HttpResponse.json([])))
+    const empty = renderPage()
+    expect(await screen.findByText('No instruments yet')).toBeInTheDocument()
+    empty.unmount()
+    server.use(http.get(`${MARKET}/instruments`, () => problem(502, 'The market service is unavailable')))
+    const failed = renderPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The market service is unavailable')
+    failed.unmount()
+    server.use(http.get(`${MARKET}/instruments`, () => problem(403, 'Your role may not list instruments')))
+    renderPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your role may not list instruments')
+  })
+
   it('offers the controls by label, so they work with a keyboard and a screen reader', async () => {
     backend()
     renderPage()

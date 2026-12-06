@@ -17,7 +17,7 @@ from tests.calibration_support import (
     make_points,
     request_body,
 )
-from tests.test_calibrations import calibrate
+from tests.test_calibrations import calibrate, refusal
 
 pytestmark = pytest.mark.db
 
@@ -68,10 +68,9 @@ async def test_the_stored_gbm_fit_equals_a_direct_k5_call(k5_world: World) -> No
 
 async def test_ou_on_a_random_walk_is_refused_with_k5s_own_reason(k5_world: World) -> None:
     k5_world.source.add(AAPL, make_points(400, seed=11))
-    done = await calibrate(k5_world, request_body(model="ou", window_end="2025-12-31"))
-    assert done["status"] == "refused", done
-    assert done["refusal"]["http_status"] == 422
-    assert done["refusal"]["reason"].startswith("not_mean_reverting")
+    problem = await refusal(k5_world, request_body(model="ou", window_end="2025-12-31"))
+    assert problem["code"] == "fit_refused"
+    assert problem["reason"].startswith("not_mean_reverting")
 
 
 async def test_ou_on_a_mean_reverting_series_is_stored_as_k5_fitted_it(k5_world: World) -> None:
@@ -83,6 +82,12 @@ async def test_ou_on_a_mean_reverting_series_is_stored_as_k5_fitted_it(k5_world:
     assert not direct.refused
     assert set(done["calibration"]["params"]) == {"kappa", "theta", "sigma"}
     assert done["calibration"]["params"] == pytest.approx(direct.params, abs=1e-12)
+
+
+def test_the_production_calibrator_fits_every_model() -> None:
+    from qs_simulation.adapters.calibrators import QuantCalibrator
+
+    assert all(QuantCalibrator().supports(m) for m in ("gbm", "ou", "merton"))
 
 
 async def test_merton_is_calibrated_now_that_k5_provides_it(k5_world: World) -> None:
@@ -99,6 +104,6 @@ async def test_merton_on_a_short_window_is_refused_with_the_reason_k5_gave(
     k5_world: World,
 ) -> None:
     k5_world.source.add(AAPL, make_points(300))
-    done = await calibrate(k5_world, request_body(model="merton", window_end="2025-12-31"))
-    assert done["status"] == "refused", done
-    assert done["refusal"]["reason"].startswith("insufficient_history")
+    problem = await refusal(k5_world, request_body(model="merton", window_end="2025-12-31"))
+    assert problem["code"] == "insufficient_history"
+    assert problem["reason"].startswith("insufficient_history")

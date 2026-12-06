@@ -33,10 +33,12 @@ def fit_gbm(log_returns: Series, dt: float = 1 / 252) -> FitResult:
 
     se(mu) is the delta-method error of m / dt; the sigma^2/2 term adds a variance of
     sigma^4 / (2n), smaller by a factor sigma^2 dt / 2 (about 1e-4 for daily data), and is
-    neglected. Reference: Campbell, Lo and MacKinlay (1997), The Econometrics of
-    Financial Markets, ch. 9.
+    neglected.
 
     Refused (never raised) for invalid input, fewer than 60 returns, or zero variance.
+
+    Reference: Campbell, Lo and MacKinlay (1997), The Econometrics of Financial Markets,
+    ch. 9.
     """
     prepared = prepare(log_returns, "log_returns", model="gbm", dt=dt)
     if isinstance(prepared, FitResult):

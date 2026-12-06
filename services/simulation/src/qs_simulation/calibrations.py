@@ -1,14 +1,16 @@
 """Calibration: submit a job, run it, read its outcome (B15, B-FR-08, B-FR-09).
 
-``submit`` only validates and queues (K1), so the API answers in milliseconds. The job reads the
-price window through a ``PriceWindowSource``, refuses a window that is too short before any model is
-asked, fits through a ``Calibrator`` (K5) and stores the result with the fingerprint of the prices
-it used. The calibration's id is the job's id: one id follows the work from queued to a stored fit.
+``submit`` only validates and queues (K1), so the API answers in milliseconds; a window with fewer
+market sessions than the model needs is refused there with a 422, counted on the NYSE calendar. The
+job reads the price window through a ``PriceWindowSource``, refuses a window too short before
+any model is asked, fits through a ``Calibrator`` (K5) and stores the result with the fingerprint of
+the prices it used. The calibration's id is the job's id: one id follows the work from queued to a
+stored fit.
 
 Outcomes are four, and a client reads them from one resource:
 ``succeeded`` (a calibration row exists), ``refused`` (the data or the model said no: a result, not
-retried), ``failed`` (the job could not finish, e.g. the market service stayed down: retried first)
-and ``queued`` / ``running``.
+retried, which the API answers as a 422 problem, DL-046), ``failed`` (the job could not finish, e.g.
+the market service stayed down: retried first) and ``queued`` / ``running``.
 """
 
 import asyncio
@@ -23,15 +25,19 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from qs_simulation.domain.calendar import sessions_between
 from qs_simulation.domain.calibration import (
     FIT_REFUSED,
     INSTRUMENT_NOT_FOUND,
+    INSUFFICIENT_HISTORY,
     MIN_SESSIONS,
     CalibrationRefused,
     FitResult,
     Model,
     check_window,
+    history_reason,
     input_fingerprint,
+    min_sessions,
 )
 from qs_simulation.models import calibration, instrument_ref
 from qs_simulation.ports import (
@@ -75,20 +81,77 @@ def _json_number(value: float) -> float | None:
 def check_fit(fit: FitResult) -> None:
     """A fit that is not usable is refused here, not stored: its reason is kept as the result."""
     if fit.refusal_reason:
-        raise CalibrationRefused(FIT_REFUSED, fit.refusal_reason)
+        # K5 starts its reason with a code; too little history keeps that code (B-FR-09)
+        code = (
+            INSUFFICIENT_HISTORY
+            if fit.refusal_reason.startswith(f"{INSUFFICIENT_HISTORY}:")
+            else FIT_REFUSED
+        )
+        raise CalibrationRefused(code, fit.refusal_reason)
     if not _finite(fit.params) or not math.isfinite(fit.log_likelihood):
         raise CalibrationRefused(FIT_REFUSED, "the fit returned a parameter that is not finite")
     if not math.isfinite(fit.aic):
         raise CalibrationRefused(FIT_REFUSED, "the fit returned an AIC that is not finite")
-    if fit.n_obs < MIN_SESSIONS:
+    if fit.n_obs < MIN_SESSIONS - 1:
         raise CalibrationRefused(
             FIT_REFUSED,
-            f"the fit used {fit.n_obs} observations; at least {MIN_SESSIONS} are needed",
+            f"the fit used {fit.n_obs} observations; at least {MIN_SESSIONS - 1} are needed",
         )
 
 
-def refusal_result(refusal: CalibrationRefused) -> dict[str, Any]:
-    return {"status": "refused", "http_status": 422, "code": refusal.code, "reason": refusal.reason}
+def refusal_result(
+    refusal: CalibrationRefused, payload: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """A refusal as the job's result; the instrument and model let the 422 name what was refused."""
+    result: dict[str, Any] = {
+        "status": "refused",
+        "http_status": 422,
+        "code": refusal.code,
+        "reason": refusal.reason,
+    }
+    for key in ("instrument_id", "model"):
+        if payload and key in payload:
+            result[key] = payload[key]
+    return result
+
+
+def problem_type(code: str) -> str:
+    return "urn:quantsim:problem:" + code.replace("_", "-")
+
+
+def refusal_problem(calibration_id: uuid.UUID, refusal: dict[str, Any]) -> ServiceError:
+    """The 422 a read of a refused calibration answers (B-FR-09, DL-046)."""
+    code, reason = str(refusal["code"]), str(refusal["reason"])
+    extra: dict[str, Any] = {"code": code, "reason": reason, "calibration_id": str(calibration_id)}
+    for key in ("instrument_id", "model"):
+        if refusal.get(key) is not None:
+            extra[key] = refusal[key]
+    return ServiceError(422, "Calibration refused", reason, type_=problem_type(code), extra=extra)
+
+
+def check_history(request: "CalibrationRequest") -> None:
+    """Refuse at submit a window with fewer market sessions than the model needs (B-FR-09): the
+    calendar answers without fetching a price. Missing bars inside a long enough window are still
+    found by the job, which counts the closes it was given."""
+    sessions = sessions_between(request.window_start, request.window_end)
+    needed = min_sessions(request.model)
+    if sessions is None or sessions >= needed:
+        return
+    reason = history_reason(sessions, needed)
+    raise ServiceError(
+        422,
+        "Not enough history",
+        reason,
+        type_=problem_type(INSUFFICIENT_HISTORY),
+        extra={
+            "code": INSUFFICIENT_HISTORY,
+            "reason": reason,
+            "instrument_id": str(request.instrument_id),
+            "model": request.model,
+            "sessions": sessions,
+            "required_sessions": needed,
+        },
+    )
 
 
 def make_handler(
@@ -115,12 +178,13 @@ def make_handler(
             return refusal_result(
                 CalibrationRefused(
                     INSTRUMENT_NOT_FOUND, "the market service has no such instrument"
-                )
+                ),
+                payload,
             )
         except CalibratorUnavailable as unavailable:
-            return refusal_result(CalibrationRefused(MODEL_UNAVAILABLE, str(unavailable)))
+            return refusal_result(CalibrationRefused(MODEL_UNAVAILABLE, str(unavailable)), payload)
         except CalibrationRefused as refusal:
-            return refusal_result(refusal)
+            return refusal_result(refusal, payload)
         await report(0.9)
         async with database.transaction() as session:
             await session.execute(
@@ -175,6 +239,7 @@ class CalibrationService:
                 f"The {request.model} fit is not available in this deployment.",
                 type_="urn:quantsim:problem:not-implemented",
             )
+        check_history(request)
         submitted = await self._queue.submit(
             self._session,
             KIND,
@@ -225,6 +290,7 @@ def describe(state: JobState, stored: Any) -> dict[str, Any]:
     result = state.result or {}
     if result.get("status") == "refused":
         refusal = {k: result[k] for k in ("http_status", "code", "reason")}
+        refusal.update({k: result[k] for k in ("instrument_id", "model") if k in result})
         return {**base, "status": "refused", "progress": 1.0, "refusal": refusal}
     if state.status == "failed":
         return {**base, "status": "failed", "error": state.error}

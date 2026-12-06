@@ -19,6 +19,7 @@ import {
   stressedRun,
 } from '../../test/mocks/fixtures/simulation'
 import { MARKET, SIMULATION, problem } from '../../test/mocks/handlers'
+import { calibrationRefused, insufficientHistory } from '../../test/mocks/handlers/simulation'
 import { server, setupMockServer } from '../../test/mocks/server'
 import type { Role } from '../../types'
 import ConfigureSimulation from './ConfigureSimulation'
@@ -236,6 +237,100 @@ describe('Configure page', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/simulation/configure')
   })
 
+  it('shows a 422 insufficient_history refusal of the submit in words, naming the instrument', async () => {
+    let posts = 0
+    server.use(
+      http.get(`${SIMULATION}/calibrations`, () => HttpResponse.json({ items: [], next_cursor: null })),
+      http.post(`${SIMULATION}/calibrations`, async ({ request }) => {
+        posts += 1
+        const body = (await request.json()) as { instrument_id: string; model: 'gbm' | 'ou' | 'merton'; window_start: string; window_end: string }
+        // MSFT has too little history in this window; AAPL fits
+        return body.instrument_id === env.instrument_ids[1]
+          ? insufficientHistory(body, 42)
+          : HttpResponse.json(succeeded('cal-aapl', body.instrument_id), { status: 202 })
+      }),
+    )
+    renderAt('/simulation/configure')
+    await screen.findByText('Big tech 2020 replay')
+    await userEvent.click(screen.getByRole('button', { name: /Run Simulation/ }))
+    const shown = await screen.findByTestId('configure-problem')
+    expect(shown).toHaveTextContent('The GBM model was refused for MSFT: 42 sessions in the window; at least 61 are needed')
+    expect(posts).toBe(2)
+    expect(screen.getByRole('button', { name: /Run Simulation/ })).toBeEnabled()
+    expect(screen.getByTestId('where')).toHaveTextContent('/simulation/configure')
+  })
+
+  it('shows an OU fit refused by the model (422 on reading the job) with the model\'s own reason', async () => {
+    const queued = (id: string) => ({ ...calibrations[0], id, status: 'queued', progress: 0, finished_at: null, calibration: null })
+    server.use(
+      http.get(`${SIMULATION}/calibrations`, () => HttpResponse.json({ items: [], next_cursor: null })),
+      http.post(`${SIMULATION}/calibrations`, async ({ request }) => {
+        const body = (await request.json()) as { instrument_id: string }
+        return HttpResponse.json(queued(`job-${body.instrument_id}`), { status: 202 })
+      }),
+      http.get(`${SIMULATION}/calibrations/:id`, ({ params }) =>
+        calibrationRefused(params.id as string, {
+          code: 'fit_refused',
+          reason: 'not_mean_reverting: ADF p = 0.41, a unit root is not rejected',
+          instrument_id: String(params.id).replace('job-', ''),
+          model: 'ou',
+        }),
+      ),
+    )
+    renderAt('/simulation/configure')
+    await screen.findByText('Big tech 2020 replay')
+    await userEvent.click(screen.getByTestId('model-ou'))
+    await userEvent.click(screen.getByRole('button', { name: /Run Simulation/ }))
+    const shown = await screen.findByTestId('configure-problem', undefined, { timeout: 4000 })
+    expect(shown).toHaveTextContent(/The Ornstein-Uhlenbeck model was refused for (AAPL|MSFT): not_mean_reverting: ADF p = 0.41/)
+    expect(screen.getByRole('button', { name: /Run Simulation/ })).toBeEnabled()
+  })
+
+  it('shows loading while the environments and calibrations are on their way', async () => {
+    server.use(http.get(`${MARKET}/environments`, () => delay('infinite')))
+    const first = renderAt('/simulation/configure')
+    expect(screen.getByTestId('configure-loading')).toHaveTextContent('Loading environments and calibrations…')
+    expect(screen.getByRole('button', { name: /Run Simulation/ })).toBeDisabled()
+    first.unmount()
+    server.use(
+      http.get(`${MARKET}/environments`, () => HttpResponse.json(environments)),
+      http.get(`${SIMULATION}/calibrations`, () => delay('infinite')),
+    )
+    renderAt('/simulation/configure')
+    await screen.findByText('Big tech 2020 replay')
+    expect(screen.getByTestId('configure-loading')).toBeInTheDocument()
+  })
+
+  it('stops loading once both lists are read', async () => {
+    renderAt('/simulation/configure')
+    await screen.findByText('Fitted when the run starts')
+    await waitFor(() => expect(screen.queryByTestId('configure-loading')).not.toBeInTheDocument())
+  })
+
+  it('shows a failed environment read (5xx) in words', async () => {
+    server.use(http.get(`${MARKET}/environments`, () => problem(503, 'The market service is unavailable')))
+    renderAt('/simulation/configure')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The market service is unavailable')
+    expect(screen.queryByTestId('configure-loading')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Run Simulation/ })).toBeDisabled()
+  })
+
+  it('shows a 403 on reading the environments as Not allowed', async () => {
+    server.use(http.get(`${MARKET}/environments`, () => problem(403, 'Your role may not view this')))
+    renderAt('/simulation/configure', 'Viewer')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Not allowed: Your role may not view this')
+    expect(alert).toHaveAttribute('data-kind', 'forbidden')
+  })
+
+  it('shows a 403 on reading the calibrations as Not allowed, and stops loading', async () => {
+    server.use(http.get(`${SIMULATION}/calibrations`, () => problem(403, 'Your role may not view calibrations')))
+    renderAt('/simulation/configure', 'Viewer')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Not allowed: Your role may not view calibrations')
+    expect(screen.queryByTestId('configure-loading')).not.toBeInTheDocument()
+  })
+
   it('shows a refused run request in words', async () => {
     server.use(
       http.get(`${SIMULATION}/calibrations`, () =>
@@ -317,6 +412,12 @@ describe('Run page', () => {
     server.use(http.get(`${SIMULATION}/runs/${RUNNING_RUN}`, () => problem(403, 'Your role may not view this')))
     renderAt(`/simulation/run/${RUNNING_RUN}`, 'Viewer')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
+  })
+
+  it('shows a server error (5xx) in words', async () => {
+    server.use(http.get(`${SIMULATION}/runs/${RUNNING_RUN}`, () => problem(500, 'The simulation service failed')))
+    renderAt(`/simulation/run/${RUNNING_RUN}`)
+    expect(await screen.findByRole('alert')).toHaveTextContent('The simulation service failed')
   })
 })
 
@@ -407,6 +508,12 @@ describe('Results page', () => {
     renderAt(`/simulation/results/${BASE_RUN}`, 'Viewer')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
   })
+
+  it('shows a server error (5xx) in words', async () => {
+    server.use(http.get(`${SIMULATION}/runs/${BASE_RUN}`, () => problem(502, 'The simulation service failed')))
+    renderAt(`/simulation/results/${BASE_RUN}`)
+    expect(await screen.findByRole('alert')).toHaveTextContent('The simulation service failed')
+  })
 })
 
 describe('an address that is not a run id (the prototype opens /simulation/run/1042)', () => {
@@ -424,7 +531,8 @@ describe('an address that is not a run id (the prototype opens /simulation/run/1
   it('Configure with no environment is a status, not an alert', async () => {
     server.use(http.get(`${MARKET}/environments`, () => HttpResponse.json([])))
     renderAt('/simulation/configure')
-    expect(await screen.findByRole('status')).toHaveTextContent('There is no market environment to simulate yet')
+    const status = await screen.findByText(/There is no market environment to simulate yet/)
+    expect(status).toHaveAttribute('role', 'status')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

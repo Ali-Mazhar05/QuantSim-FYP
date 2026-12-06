@@ -62,6 +62,14 @@ def qsCheckout() {
   }
 }
 
+// The Deploy stage's checkout, plus A-NFR-15: no deploy onto a host below the free-space
+// minimum (20 GB). A function, not steps in the stage: the pipeline block compiles into one
+// JVM method capped at 64 KB, and each step inline there counts against it
+def deployCheckout() {
+  qsCheckout()
+  sh 'DISK_ENFORCE=true ci/scripts/disk-check.sh'
+}
+
 def ghcrLogin() {
   withCredentials([usernamePassword(credentialsId: 'ghcr-push', usernameVariable: 'GHCR_USER', passwordVariable: 'GHCR_TOKEN')]) {
     sh 'echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin'
@@ -281,7 +289,7 @@ pipeline {
         // build 128 waited 14 minutes for one and then ran out of time mid-gate.
         // 35 minutes, as the DEV gate also calibrates and runs a Monte Carlo simulation
         timeout(time: 35, unit: 'MINUTES') {
-          script { qsCheckout() }
+          script { deployCheckout() }
           lock(resource: "env-${env.QS_ENV}") {
             script {
               ghcrLogin()
