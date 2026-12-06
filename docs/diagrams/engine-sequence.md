@@ -27,12 +27,17 @@ sequenceDiagram
     participant W as Worker (K1) and engine.run handler
     participant R as Engine runner and core
     participant ENV as MarketEnvironment port<br/>(market replay or simulation path, over K3)
+    participant CLK as Replay session clock<br/>(HttpSessionClock, paced runs only)
     participant RL as Outbox relay
     participant K as Kafka
 
     Q->>API: POST /api/trading/portfolios/{id}/runs (Idempotency-Key)
     API->>DB: lock the portfolio row (SELECT ... FOR UPDATE)
-    alt the key was used before
+    alt unknown portfolio
+        API-->>Q: 404
+    else a paced run on a portfolio that is not on a replay
+        API-->>Q: 409 not-a-replay
+    else the key was used before (with no Idempotency-Key the key is<br/>engine.run:{portfolio_id}, so a repeat returns the portfolio's old job, even a finished one)
         API-->>Q: 202 with the existing job id
     else another run of the portfolio is queued or running
         API-->>Q: 409 run-in-progress naming its job id
@@ -46,7 +51,7 @@ sequenceDiagram
     W->>R: run_portfolio(spec, environment, store)
     R->>ENV: activate()
     ENV-->>R: source fingerprint (frozen)
-    R->>DB: bind the fingerprint to the portfolio
+    R->>DB: bind the fingerprint to the portfolio<br/>(bound earlier to a different one: FingerprintChanged)
     loop every page of ticks
         R->>ENV: ticks(after_seq, limit)
         ENV-->>R: page (must carry the frozen fingerprint)
@@ -56,13 +61,13 @@ sequenceDiagram
 
     loop each remaining session
         opt a paced run (submitted with replay_session_id, A20)
-            R->>ENV: GET /api/market/replay-sessions/{id} (K3), polled until the clock<br/>stands at this session or later
+            R->>CLK: GET /api/market/replay-sessions/{id} (K3): read once, no wait if the clock<br/>already stands at this session or later, else polled every 1 s
             R->>W: progress while waiting (every 10 s)
-            Note over R,ENV: a clock on another environment, or one that does not move<br/>for an hour, stops the run (permanent error)
+            Note over R,CLK: a clock on another environment, or one that does not move<br/>for an hour, stops the run (permanent error)
         end
         R->>ENV: fingerprint()
         Note over R,ENV: a changed fingerprint stops the run (FingerprintChanged)
-        Note over R: pure step: RUN_STARTED (first session), TICK, fills of open orders,<br/>strategy on history up to t, ORDER_PLACED or ORDER_REJECTED,<br/>VALUED, RUN_COMPLETED (last session)
+        Note over R: pure step: RUN_STARTED (first session), TICK, fills of open orders<br/>(ORDER_FILLED, ORDER_EXPIRED, or ORDER_REJECTED at fill time),<br/>strategy on history up to t, ORDER_PLACED or ORDER_REJECTED,<br/>VALUED, RUN_COMPLETED (last session)
         R->>DB: BEGIN
         R->>DB: lock portfolio_state_current (FOR UPDATE), check the chain head<br/>(another writer gives ChainConflict)
         R->>DB: insert trade_event rows (seq, prev_hash, hash)
