@@ -147,6 +147,12 @@ export const quantiles = (runId: string, scale = 1): Schemas['QuantilesOut'] => 
       start_price: '100.0000000000',
       steps: [step(1, scale), step(2, scale * 1.02), step(3, scale * 1.04)],
     },
+    {
+      instrument_id: MSFT,
+      symbol: 'MSFT',
+      start_price: '200.0000000000',
+      steps: [step(1, scale * 2), step(2, scale * 2.04), step(3, scale * 2.08)],
+    },
   ],
 })
 
