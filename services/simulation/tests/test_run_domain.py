@@ -25,7 +25,7 @@ from qs_simulation.domain.runs import (
     to_statistic,
 )
 from qs_simulation.domain.sharding import PathRequest, generate, shard_sizes
-from qs_simulation.runs import shard_workers
+from qs_simulation.resources import shard_workers
 
 RNG = np.random.default_rng(11)
 

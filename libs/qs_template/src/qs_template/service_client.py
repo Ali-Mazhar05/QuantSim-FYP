@@ -27,6 +27,13 @@ switches in one place:
 The receiving service accepts either through :class:`qs_template.auth.Authenticator` as a
 read-only service principal.
 
+Every remote call of the kit has a timeout, a retry budget and a circuit breaker
+(A-NFR-09): :class:`ServiceClient` for service calls, and :func:`send_guarded` (a
+:class:`RetryBudget` plus a :class:`CircuitBreaker`) for the two calls the kit makes on its
+own, the service-token fetch here and the JWKS fetch in :mod:`qs_template.auth`. Only "no
+answer" (connect error, timeout) and 429, 502, 503 and 504 are retried; a 4xx is never
+retried, and an open breaker fails the call at once without sending it.
+
 Errors raised (all :class:`ServiceCallError`, a :class:`~qs_template.errors.ServiceError`):
 
 =====================================  ======  ==========================================
@@ -44,6 +51,7 @@ import asyncio
 import random
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
@@ -105,6 +113,8 @@ class ClientCredentialsToken:
     (at most half its lifetime), so a job that calls another service long after it
     started always sends a valid token. Concurrent callers share one fetch. If a renewal
     fails while the cached token is still valid, the cached token is used.
+
+    The fetch has a timeout, a retry budget and a circuit breaker (:func:`send_guarded`).
     """
 
     def __init__(
@@ -117,6 +127,9 @@ class ClientCredentialsToken:
         timeout_seconds: float = 5.0,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
+        budget: "RetryBudget | None" = None,
+        breaker: "CircuitBreaker | None" = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         if not client_secret.get_secret_value():
             raise ValueError("the service client secret must not be empty")
@@ -125,6 +138,9 @@ class ClientCredentialsToken:
         self._secret = client_secret
         self._margin = refresh_margin_seconds
         self._clock = clock
+        self._budget = budget or RetryBudget()
+        self._breaker = breaker or CircuitBreaker()
+        self._sleep = sleep
         self._client = httpx.AsyncClient(timeout=timeout_seconds, transport=transport)
         self._lock = asyncio.Lock()
         self._token: str | None = None
@@ -157,19 +173,27 @@ class ClientCredentialsToken:
                     return self._token
                 raise
 
+    @property
+    def breaker(self) -> "CircuitBreaker":
+        return self._breaker
+
     async def _fetch(self) -> str:
         started = self._clock()
-        try:
-            response = await self._client.post(
+        response = await send_guarded(
+            lambda: self._client.post(
                 self._url,
                 json={
                     "grant_type": "client_credentials",
                     "client_id": self._client_id,
                     "client_secret": self._secret.get_secret_value(),
                 },
-            )
-        except (httpx.TimeoutException, httpx.TransportError) as exc:
-            raise self._unavailable(f"{type(exc).__name__}: {exc}") from exc
+            ),
+            target=self._url,
+            budget=self._budget,
+            breaker=self._breaker,
+            fail=self._unavailable,
+            sleep=self._sleep,
+        )
         if response.status_code != 200:
             raise self._unavailable(f"HTTP {response.status_code}")
         try:
@@ -261,6 +285,82 @@ class CircuitBreaker:
         if self._trial_running or self._failures >= self._threshold:
             self._opened_at = self._clock()
         self._trial_running = False
+
+
+@dataclass(frozen=True, slots=True)
+class RetryBudget:
+    """How many times a failed call is tried again, and how long to wait in between:
+    exponential backoff from ``backoff_seconds``, capped at ``max_backoff_seconds``, with
+    full jitter."""
+
+    retries: int = 2
+    backoff_seconds: float = 0.2
+    max_backoff_seconds: float = 2.0
+
+    def __post_init__(self) -> None:
+        if self.retries < 0:
+            raise ValueError("retries cannot be negative")
+        if self.backoff_seconds < 0 or self.max_backoff_seconds < 0:
+            raise ValueError("backoff cannot be negative")
+
+    def delay(self, attempt: int) -> float:
+        """The wait after failed attempt number ``attempt`` (from 1)."""
+        ceiling = min(self.max_backoff_seconds, self.backoff_seconds * 2 ** (attempt - 1))
+        return float(random.uniform(0, ceiling))  # noqa: S311 - jitter, not security
+
+
+async def send_guarded(
+    send: Callable[[], Awaitable[httpx.Response]],
+    *,
+    target: str,
+    budget: RetryBudget,
+    breaker: CircuitBreaker,
+    fail: Callable[[str], Exception],
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> httpx.Response:
+    """Sends one idempotent request (``send``, whose client carries the timeout) under a
+    retry budget and a circuit breaker. Returns the first response below 400.
+
+    No answer and 429, 502, 503, 504 are retried while the budget lasts and count against
+    the breaker; another 5xx counts against it but is not retried; a 4xx is neither (the
+    provider is up and answered). Every failure, including an open breaker, raises
+    ``fail(cause)``.
+    """
+    attempts = 1 + budget.retries
+    cause = ""
+    for attempt in range(1, attempts + 1):
+        if not breaker.allow():
+            raise fail(f"{target} failed too often recently; the call was not sent")
+        try:
+            response = await send()
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            breaker.record_failure()
+            cause = f"{type(exc).__name__}: {exc}"
+        else:
+            status = response.status_code
+            if status in RETRYABLE_STATUS:
+                breaker.record_failure()
+                cause = f"HTTP {status}"
+            elif status >= 500:
+                breaker.record_failure()
+                raise fail(f"HTTP {status}")
+            elif status >= 400:
+                breaker.record_success()
+                raise fail(f"HTTP {status}")
+            else:
+                breaker.record_success()
+                return response
+        if attempt < attempts:
+            delay = budget.delay(attempt)
+            log.warning(
+                "remote call failed; retrying",
+                target=target,
+                attempt=attempt,
+                cause=cause,
+                retry_in=round(delay, 2),
+            )
+            await sleep(delay)
+    raise fail(f"no answer after {attempts} attempt(s): {cause}")
 
 
 class ServiceClient:

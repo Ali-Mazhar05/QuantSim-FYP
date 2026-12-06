@@ -50,7 +50,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Calibration */
+        /**
+         * Get Calibration
+         * @description The calibration at any stage; once its job has refused, a 422 problem with the code and
+         *     the reason.
+         */
         get: operations["get_calibration_api_simulation_calibrations__calibration_id__get"];
         put?: never;
         post?: never;
@@ -302,7 +306,7 @@ export interface components {
             id: string;
             /** Progress */
             progress: number;
-            /** @description Set when status is refused */
+            /** @description Kept for compatibility; a refused calibration is answered as a 422 problem */
             refusal: components["schemas"]["Refusal"] | null;
             /**
              * Status
@@ -332,6 +336,28 @@ export interface components {
              * Format: date
              */
             start: string;
+        };
+        /** Durations */
+        Durations: {
+            /**
+             * Count
+             * @description Finished (succeeded or failed) jobs in the window
+             */
+            count: number;
+            /** Max Seconds */
+            max_seconds: number | null;
+            /**
+             * P50 Seconds
+             * @description Median duration; null when none finished
+             */
+            p50_seconds: number | null;
+            /** P95 Seconds */
+            p95_seconds: number | null;
+            /**
+             * Window Hours
+             * @description Jobs that finished within this many hours are timed
+             */
+            window_hours: number;
         };
         /** Fit */
         Fit: {
@@ -438,6 +464,8 @@ export interface components {
         };
         /** KindDepth */
         KindDepth: {
+            /** @description How long this kind's recent jobs took */
+            durations: components["schemas"]["Durations"];
             /**
              * Expired Leases
              * @description Running jobs whose worker's lease has run out
@@ -529,6 +557,13 @@ export interface components {
          * @example {
          *       "kinds": [
          *         {
+         *           "durations": {
+         *             "count": 14,
+         *             "max_seconds": 11,
+         *             "p50_seconds": 3.2,
+         *             "p95_seconds": 9.8,
+         *             "window_hours": 24
+         *           },
          *           "expired_leases": 0,
          *           "failed": 0,
          *           "kind": "monte_carlo",
@@ -568,6 +603,56 @@ export interface components {
              * @description Why, in words; for a refused fit it is the model's own
              */
             reason: string;
+        };
+        /**
+         * RefusalProblem
+         * @description The problem body of a refused calibration (application/problem+json).
+         */
+        RefusalProblem: {
+            /**
+             * Calibration Id
+             * @description Set on the read of a refused calibration
+             */
+            calibration_id?: string | null;
+            /**
+             * Code
+             * @description insufficient_history, fit_refused, invalid_prices, missing_adjusted_prices, instrument_not_found or model_unavailable
+             */
+            code: string;
+            /** Detail */
+            detail: string;
+            /** Instrument Id */
+            instrument_id?: string | null;
+            /** Model */
+            model?: ("gbm" | "ou" | "merton") | null;
+            /**
+             * Reason
+             * @description Why, in words; for a refused fit it is the model's own
+             */
+            reason: string;
+            /**
+             * Required Sessions
+             * @description Submit only: the fewest sessions the model needs
+             */
+            required_sessions?: number | null;
+            /**
+             * Sessions
+             * @description Submit only: market sessions in the window
+             */
+            sessions?: number | null;
+            /**
+             * Status
+             * @default 422
+             * @constant
+             */
+            status: 422;
+            /** Title */
+            title: string;
+            /**
+             * Type
+             * @description urn:quantsim:problem:<code with hyphens>
+             */
+            type: string;
         };
         /**
          * RunCreate
@@ -1175,7 +1260,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Refused: too little history (insufficient_history) or the model's refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1244,7 +1329,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Refused: too little history (insufficient_history) or the model's refusal */
             422: {
                 headers: {
                     [name: string]: unknown;

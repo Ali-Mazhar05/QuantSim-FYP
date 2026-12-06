@@ -23,6 +23,9 @@ def log_returns(prices: Series) -> NDArray[np.float64]:
     :func:`~qs_quant.calibration.fit_gbm` and :func:`~qs_quant.calibration.fit_merton`.
 
     Every price must be positive. Fewer than two prices give an empty array.
+
+    Reference: Campbell, Lo and MacKinlay (1997), The Econometrics of Financial Markets,
+    ch. 1.4 (continuously compounded returns).
     """
     p = as_series(prices, "prices")
     if np.any(p <= 0):

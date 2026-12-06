@@ -38,6 +38,15 @@ def rips_diagrams(distance: NDArray[np.float64]) -> Diagrams:
     A simplex enters at its diameter, the largest distance between two of its vertices. A pair
     ``(b, d)`` is a feature born at scale ``b`` and gone at scale ``d``. giotto-ph computes in
     single precision, so births and deaths match exact values only to about 1e-7.
+
+    Filtration value of a simplex s: ``f(s) = max_{i, j in s} D[i, j]``; ``Dgm_k`` holds the
+    (birth, death) of each k-dimensional class of the filtration, k = 0, 1.
+
+    Reference: Bauer, U. (2021), "Ripser: efficient computation of Vietoris-Rips persistence
+    barcodes", J. Applied and Computational Topology 5, 391-423; Perez, J. B., Hauke, S.,
+    Lupo, U., Caorsi, M. and Dassatti, A. (2021), "giotto-ph: a Python library for
+    high-performance computation of persistent homology of Vietoris-Rips filtrations",
+    arXiv:2107.05412.
     """
     matrix = np.asarray(distance, dtype=np.float64)
     if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:

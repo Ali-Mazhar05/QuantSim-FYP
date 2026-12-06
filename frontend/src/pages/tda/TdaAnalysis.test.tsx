@@ -18,6 +18,23 @@ setupMockServer()
 
 const ANALYSES = `${RISK}/tda/analyses`
 const ONE = `${ANALYSES}/:id`
+const BETTI = `${ONE}/windows/:wid/betti`
+
+// The stored Betti curves (C-FR-16). The shared mock backend has no betti route, so this file
+// serves one: a five-point grid per analysed window, with window 3 and window 5 different so a
+// test can tell which window's row was drawn.
+const GRID = [0, 0.5, 1, 1.5, 2]
+const BETTI_ROWS: Record<string, { beta0: number[]; beta1: number[] }> = {
+  [WINDOW_IDS[3]]: { beta0: [8, 6, 2, 1, 1], beta1: [0, 0, 1, 0, 0] },
+  [WINDOW_IDS[5]]: { beta0: [8, 8, 4, 2, 2], beta1: [0, 1, 2, 0, 0] },
+}
+const bettiRequests: string[] = []
+const storedBetti = http.get(BETTI, ({ params }) => {
+  const wid = params.wid as string
+  bettiRequests.push(wid)
+  const row = BETTI_ROWS[wid] ?? { beta0: [8, 1, 1, 1, 1], beta1: [0, 0, 0, 0, 0] }
+  return HttpResponse.json({ window_id: wid, grid: GRID, ...row })
+})
 
 function renderPage(role: Role = 'Analyst') {
   useDemoStore.getState().startSession(account(role))
@@ -32,7 +49,11 @@ function renderPage(role: Role = 'Analyst') {
   )
 }
 
-beforeEach(() => clearSession())
+beforeEach(() => {
+  clearSession()
+  bettiRequests.length = 0
+  server.use(storedBetti)
+})
 afterEach(() => useDemoStore.getState().logout())
 
 /** One analysis in the list and behind its id, with the given changes. */
@@ -259,5 +280,101 @@ describe('TDA page roles and stages', () => {
     await openStage(6)
     expect(await screen.findByTestId('score-reason')).toHaveTextContent('No score for this window: insufficient history')
     expect(screen.queryByTestId('score')).not.toBeInTheDocument()
+  })
+})
+
+describe('TDA page Betti curves (stage 5)', () => {
+  /** Open the newest analysis on its default window (#5) and go to the Persistence Diagram stage. */
+  async function openHomology() {
+    renderPage()
+    await screen.findByTestId('basket')
+    await openStage(4)
+    return screen.findByTestId('betti-section')
+  }
+
+  it('draws the β0 and β1 curves the server stored for the selected window', async () => {
+    const section = await openHomology()
+    const b0 = await within(section).findByTestId('betti-beta0-path')
+    // ε 0..2 maps to x 32..592; β0 peaks at 8 (row 0..90), β1 at 2 (row 112..202). Steps hold each value to the next ε.
+    expect(b0).toHaveAttribute('d', 'M 32.0 0.0 H 172.0 V 0.0 H 312.0 V 45.0 H 452.0 V 67.5 H 592.0 V 67.5')
+    expect(within(section).getByTestId('betti-beta1-path')).toHaveAttribute(
+      'd',
+      'M 32.0 202.0 H 172.0 V 157.0 H 312.0 V 112.0 H 452.0 V 202.0 H 592.0 V 202.0',
+    )
+    expect(within(section).getByTestId('betti-beta0-max')).toHaveTextContent('8')
+    expect(within(section).getByTestId('betti-beta1-max')).toHaveTextContent('2')
+    expect(within(section).getByText('ε = 0')).toBeInTheDocument()
+    expect(within(section).getByText('ε = 2')).toBeInTheDocument()
+    expect(within(section).getByText(/alive at each of the 5 filtration values/)).toBeInTheDocument()
+    expect(bettiRequests).toEqual([WINDOW_IDS[5]])
+  })
+
+  it('reads the Betti row of another window when the window changes', async () => {
+    const section = await openHomology()
+    await within(section).findByTestId('betti-beta0-path')
+    await userEvent.selectOptions(screen.getByLabelText('Window'), WINDOW_IDS[3])
+    // Window 3: β1 is 1 only on [1, 1.5), so its axis tops at 1 and the step rises to the top there
+    await waitFor(() =>
+      expect(screen.getByTestId('betti-beta1-path')).toHaveAttribute(
+        'd',
+        'M 32.0 202.0 H 172.0 V 202.0 H 312.0 V 112.0 H 452.0 V 202.0 H 592.0 V 202.0',
+      ),
+    )
+    expect(screen.getByTestId('betti-beta1-max')).toHaveTextContent('1')
+    expect(bettiRequests).toContain(WINDOW_IDS[3])
+  })
+
+  it('reads no Betti curve before the stage opens, nor for a skipped window', async () => {
+    renderPage()
+    await screen.findByTestId('basket')
+    await userEvent.selectOptions(screen.getByLabelText('Window'), WINDOW_IDS[0])
+    await openStage(4)
+    expect(screen.queryByTestId('betti-section')).not.toBeInTheDocument()
+    expect(bettiRequests).toEqual([])
+  })
+
+  it('loading: shows the loading text while the Betti curves are read', async () => {
+    server.use(
+      http.get(BETTI, async () => {
+        await delay('infinite')
+        return HttpResponse.json({})
+      }),
+    )
+    const section = await openHomology()
+    expect(within(section).getByTestId('loading')).toHaveTextContent('Loading the Betti curves…')
+    expect(within(section).queryByTestId('betti-curves')).not.toBeInTheDocument()
+  })
+
+  it('empty: says no curve is stored when the stored grid is empty', async () => {
+    server.use(http.get(BETTI, ({ params }) => HttpResponse.json({ window_id: params.wid, grid: [], beta0: [], beta1: [] })))
+    const section = await openHomology()
+    expect(await within(section).findByTestId('betti-empty')).toHaveTextContent('No Betti curve is stored for this window.')
+    expect(within(section).queryByTestId('betti-curves')).not.toBeInTheDocument()
+  })
+
+  it('error: shows the message and draws the curves after a retry', async () => {
+    let calls = 0
+    server.use(
+      http.get(BETTI, ({ params }) => {
+        calls += 1
+        return calls === 1
+          ? problem(503, 'The risk service is unavailable.')
+          : HttpResponse.json({ window_id: params.wid, grid: GRID, ...BETTI_ROWS[WINDOW_IDS[5]] })
+      }),
+    )
+    const section = await openHomology()
+    expect(await within(section).findByRole('alert')).toBeInTheDocument()
+    // The diagram above still shows: only the Betti read failed
+    expect(screen.getByTestId('diagram-counts')).toBeInTheDocument()
+    await userEvent.click(within(section).getByRole('button', { name: 'Retry' }))
+    expect(await within(section).findByTestId('betti-curves')).toBeInTheDocument()
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('403: shows the forbidden state for the Betti curves and no retry', async () => {
+    server.use(http.get(BETTI, () => problem(403, 'Your role cannot read this.', 'urn:quantsim:problem:forbidden')))
+    const section = await openHomology()
+    expect(await within(section).findByTestId('forbidden')).toBeInTheDocument()
+    expect(within(section).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 })

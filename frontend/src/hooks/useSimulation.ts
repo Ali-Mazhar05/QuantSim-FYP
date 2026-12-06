@@ -72,7 +72,10 @@ export function useCalibration(id: string | undefined) {
     queryKey: simulationKeys.calibration(id ?? ''),
     queryFn: ({ signal }) => getCalibration(id as string, { signal }),
     enabled: signedIn && Boolean(id),
-    refetchInterval: (q) => (q.state.data && isFinished(q.state.data.status) ? false : POLL_MS),
+    // A refused fit answers 422 (B-FR-09): that is final, so polling stops on any error too
+    refetchInterval: (q) =>
+      q.state.error || (q.state.data && isFinished(q.state.data.status)) ? false : POLL_MS,
+    retry: false,
   })
   return { calibration: query.data ?? null, error: query.error ? classifyError(query.error) : null }
 }

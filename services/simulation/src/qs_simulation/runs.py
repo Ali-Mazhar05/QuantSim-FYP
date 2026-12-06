@@ -12,7 +12,6 @@ repair, which is deterministic). ``regenerate`` builds the same paths again, bit
 """
 
 import asyncio
-import os
 import secrets
 import time
 import uuid
@@ -125,12 +124,6 @@ class RunRequest:
 
 def _iso(value: date | None) -> str | None:
     return None if value is None else value.isoformat()
-
-
-def shard_workers(configured: int, cpus: int | None = None) -> int:
-    """Processes that generate shards: the configured number, or one core fewer than there are, so
-    the API keeps a core (B-NFR-14); never fewer than one."""
-    return configured or max(1, (cpus or os.cpu_count() or 2) - 1)
 
 
 def _invalid(detail: str) -> ServiceError:
