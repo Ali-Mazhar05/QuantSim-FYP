@@ -53,8 +53,8 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
 | DL-032 | Replay session routes and who may use them | Adopted | Lane A |
 | DL-033 | What a replay session stands on | Adopted | Lane A |
 | DL-034 | Position over polling, not SSE | Adopted | team |
-| DL-035 | One calibration resource from queued to stored | Adopted | team |
-| DL-036 | What a calibration refuses, and where | Adopted | team |
+| DL-035 | One calibration resource from queued to stored | Superseded by DL-046 | team |
+| DL-036 | What a calibration refuses, and where | Boundary superseded by DL-046 | team |
 | DL-037 | Calibration without a price source or a fit | Adopted | team |
 | DL-038 | The shape of a run request and what a run starts from | Adopted | team |
 | DL-039 | How a run is stored and reproduced | Adopted | team |
@@ -63,6 +63,14 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
 | DL-042 | The read API: ticks, dates, fingerprint, lists, quantiles | Adopted | team |
 | DL-043 | Stress scenarios: what they change and how a stressed run is made | Adopted | team |
 | DL-044 | The live feed is held equal to the synthetic fixture in shape, not in prices | Adopted | team |
+| DL-045 | Paths, time steps and seed are chosen on the Configure page | Adopted | team |
+| DL-046 | Calibration refusals are HTTP 422, at submit and on read | Adopted | team |
+| DL-047 | Job durations on the queue route, and a shard pool sized to its CPU quota | Adopted | Lane A |
+| DL-048 | The MSW mocks serve the recorded fixtures of contracts/fixtures | Adopted | team |
+| DL-050 | Demo accounts are seeded on deploy, not created through the admin API | Adopted | Lane C |
+| DL-051 | Studies are scripts that render Markdown, not notebooks | Adopted | Lane C |
+| DL-052 | The K5 recovery report is redrawn with intervals from its stored table | Adopted | Lane C |
+| DL-053 | The token and JWKS fetches get the ServiceClient's retry and breaker rules | Adopted | Lane A |
 
 ---
 
@@ -653,3 +661,156 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
 - **Decided:** no. The fixture stays as it is, and a test (`test_fixture_shape`) runs the real pipeline over the fixture's three names and holds the live ticks equal to it in everything except the random prices and the run's identity: field names and order, `seq`, `session`, `ts` (the real NYSE closes after 2020-12-31), symbols and their order, flat bars, zero volume, path index, price scale, fingerprint form.
 - **Why:** other lanes read the fixture's numbers. Lane A copies it into his demo feed and his tests; Lane C's K5 end-to-end test fits its prices. Changing the numbers would change their tests for no gain: what a consumer depends on is the shape, and the fixture says it is illustrative, seeded and not a recorded run. The replay fixture is different: its prices are recorded data, so the live feed equals it exactly.
 - **If changed:** regenerating the fixture from the real generator is additive for Lane A (his copy is a file) but would need Lane C's end-to-end test and Lane A's bundled copy updated in the same change.
+
+### DL-045 Paths, time steps and seed are chosen on the Configure page
+
+- **Asked:** the API accepts any run size within its limits, but the page sent a fixed 1,000 paths of 252
+  steps. Should a user choose?
+- **Decided:** yes. Configure takes paths and time steps (defaults 1,000 and 252, with 1 month, 1 quarter,
+  1 year and 5 year shortcuts) and an optional seed. Bounds and the deployment's cap on values come from a new
+  `GET /api/simulation/limits`, so the page repeats no number the server owns; a run over the cap cannot be
+  started, and a run too large to store in full says so. The idempotency key follows the request: the same
+  settings retried reuse it, changed settings get a new one. Server-drawn seeds are now below 2^53, so a
+  browser shows them exactly and they can be typed back to repeat a run; the results page shows the seed.
+- **Why:** a simulation tool whose size cannot be changed is limiting; a 63-bit seed was silently rounded
+  by JavaScript, so a seed read in the browser did not reproduce its run. Runs stored with a larger seed are
+  still reproduced by the server; the page does not show a seed it cannot show exactly.
+- **Affects:** ADR 06 (a further UI addition), `api_limits.py`, `runs.py`, the Configure and Results pages.
+
+### DL-046 Calibration refusals are HTTP 422, at submit and on read
+
+- **Asked:** B-FR-09's acceptance test says fewer than 60 sessions "gives 422 insufficient_history" and OU on
+  a random walk "gives 422 with K5's reason", and the plan's architecture says "a result with refusal_reason
+  becomes a 422". DL-035 answered both as a 200 poll with the 422 inside the body, and DL-036 let a window of
+  exactly 60 sessions reach the model, which refused it as `fit_refused`, while the table's CHECK needs
+  `n_obs >= 60`. Should the HTTP status itself be 422, and where is the boundary?
+- **Decided:** the status is 422 with an `application/problem+json` body carrying `code` and `reason`.
+  `POST /calibrations` counts the window's NYSE sessions on the calendar the service already uses for run
+  dates (no price is fetched) and refuses a window shorter than the model needs with 422
+  `insufficient_history` (`type` `urn:quantsim:problem:insufficient-history`, plus `sessions`,
+  `required_sessions`, `instrument_id`, `model`); nothing is queued. A refusal only the job can find (fewer
+  bars than sessions, a bad close, an unknown instrument, K5's own refusal such as OU's `not_mean_reverting`)
+  makes `GET /calibrations/{id}` answer 422 once the job has refused (`type`
+  `urn:quantsim:problem:<code>`, `title` "Calibration refused", `detail` = `reason`, plus `calibration_id`,
+  `instrument_id`, `model`); queued, running, succeeded and failed still answer 200. The floor is counted in
+  returns, as K5 and the table count it: GBM and OU need 60 returns, so 61 sessions; Merton needs 500, so 501.
+  60 sessions (59 returns) are now `insufficient_history` before the model is asked, not `fit_refused`. A K5
+  reason that starts `insufficient_history:` keeps that code; any other K5 refusal is `fit_refused` with K5's
+  words. A window the calendar does not cover (before its first session) is left to the job.
+- **Why:** the plan's architecture section says a refusal becomes a 422 and its acceptance tests test the
+  status; a client that switches on the status alone (the typed client throws on any 4xx) then sees every
+  refusal the same way. Counting in returns makes the service, K5 and the CHECK agree on one number, so no
+  window can pass one check and fail the next.
+- **Alternatives rejected:** keeping the 200 poll (DL-035; contradicts the plan); fetching the bars at submit
+  (a market round trip inside the 800 ms budget, and still not final until the fit); accepting 60 sessions by
+  reading the close before the window (changes the window a fingerprint covers, DL-016).
+- **Affects:** `domain/calibration.py` (`MIN_OBSERVATIONS`, `min_sessions`), `domain/calendar.py`
+  (`sessions_between`), `calibrations.py` (`check_history`, `refusal_problem`), `api_calibrations.py`, the
+  Configure page (shows the problem's reason), the MSW calibration handlers. Supersedes DL-035's "the poll
+  answers 200" and DL-036's 60-session boundary.
+
+### DL-047 Job durations on the queue route, and a shard pool sized to its CPU quota
+
+- **Asked:** B-NFR-13 asks for job duration to be exposed, not only logged; B-NFR-14 asks for one core kept
+  for the API. DL-024 left both open. The pool was `os.cpu_count() - 1`, which in a container counts the
+  host's cores, not the container's quota.
+- **Decided:** `GET /api/simulation/admin/queue` (admin only) reports, per job kind, `durations`: the count,
+  p50, p95 and max of `finished_at - started_at` (the last attempt) over the jobs that finished (succeeded or
+  failed) in the last 24 hours, with `window_hours`. The shard pool is the smallest of the host's CPU count,
+  the affinity mask and the cgroup quota (cgroup v2 `cpu.max` or v1 `cfs_quota_us`), rounded down to whole
+  cores, less `QS_API_RESERVED_CORES` (default 1), never below one; `QS_SHARD_WORKERS` still overrides.
+  Compose caps the simulation API at `${SIMULATION_CPUS:-2}` CPUs (0.5 reserved) and the worker at
+  `${SIMULATION_WORKER_CPUS:-2}` (1 reserved), beside their memory limits and `OMP_NUM_THREADS=1`.
+- **Why:** the admin route already reads the job table for queue depth, so durations need no metrics stack;
+  a scraper or a person reads both from one place. A pool sized from the host would start more processes
+  than the quota lets run, and they would compete with the API in the same container on DEV.
+- **Affects:** `api_admin.py`, `resources.py`, `settings.py` (`api_reserved_cores`), `composition.py`, the
+  simulation blocks of `deploy/compose/docker-compose.yml`. Answers DL-024 for the simulation service.
+
+### DL-048 The MSW mocks serve the recorded fixtures of contracts/fixtures
+
+- **Asked:** K4 says "MSW handlers built from contracts/fixtures/", but the handlers served hand-written
+  TypeScript data. Which data should a page see with the backend off?
+- **Decided:** where a recorded fixture exists for an endpoint, the handler serves it as committed: the
+  environment tick pages (`replay_ticks_2020.json`, with its fingerprint header), the daily candles of its five
+  names, `POST /correlations` (`correlation_rolling_60_5.json`) and a run's path ticks
+  (`synthetic_ticks.json`). Endpoints with no recorded answer (environment list, calibrations, runs, quantiles,
+  limits, scenarios, replay sessions, risk) keep hand-written data, aligned to the recorded environment's id,
+  window and instruments. The files are imported as text (`?raw`), and `vite.config.ts` allows reading
+  `../contracts/fixtures`.
+- **Why:** pages then render the same bytes the contract tests of Lanes A and C read, so a fixture change
+  shows in the page tests too; hand-writing an answer no fixture records keeps every page testable.
+- **Affects:** `frontend/src/test/mocks/`, `frontend/src/hooks/README.md`, `frontend/vite.config.ts`.
+
+### DL-050 Demo accounts are seeded on deploy, not created through the admin API
+
+- **Asked:** C-FR-19 (Plan, Lane C guide) says the demo accounts (quant, analyst, viewer) exist on TEST,
+  "created through the platform admin API". Should Lane C create them by calling the admin API?
+- **Decided:** no. The platform's `seed-test-users` command creates or updates `test.admin`, `test.quant`,
+  `test.analyst` and `test.viewer` on every DEV and TEST deploy (`deploy/compose/docker-compose.yml`, run
+  when `TEST_USERS_PASSWORD` is set). The password is only in the encrypted secrets
+  (`deploy/secrets/dev.enc.env`, `test.enc.env`); nothing in the repository holds it. The requirement's proof
+  is unchanged: each account signs in on TEST and `GET /api/platform/auth/me` shows its role.
+- **Why:** accounts made once through the admin API drift: a reset database or a changed role leaves TEST
+  without them, and the live checks and the Playwright gate that sign in as `test.*` would fail for a reason
+  that is not a defect. Seeding on deploy makes them a known state of every environment and keeps the
+  password out of scripts. The command goes through the same account service and audit as the admin API.
+- **Affects:** C-FR-19 row of `docs/report/lane-c.md` (states the change), `qs_platform.accounts.seed_test_users`,
+  the deploy compose file, `ci/scripts/*-live-check.sh` and the Playwright gate.
+- **If changed:** creating them through the admin API instead needs an admin token in the pipeline and a
+  step that tolerates accounts that already exist; the passwords would then no longer reset on deploy.
+
+### DL-051 Studies are scripts that render Markdown, not notebooks
+
+- **Asked:** the Lane C guide names notebooks for the studies (`notebooks/tda-validation.ipynb` for C-FR-17,
+  `notebooks/performance.ipynb` for C-FR-21, `notebooks/calibration-recovery.ipynb` for the K5 recovery
+  study of §7.5). Should they be notebooks?
+- **Decided:** no. Each study is a typed Python script that writes a Markdown report with its figures:
+  `services/risk/studies/tda_validation.py` writes `docs/report/tda-validation.md`,
+  `services/risk/studies/performance.py` writes `docs/report/performance.md`, and
+  `libs/qs_quant/studies/recovery_study.py` writes `docs/report/k5-recovery.md`. A reduced run of each is a
+  CI test (`test_validation_study.py`, `test_performance_study.py`, `tests/calibration/test_recovery.py`).
+  There is no `notebooks/` folder.
+- **Why:** a script is linted, type-checked and run by CI like the rest of the code, so the reported numbers
+  come from the code on `develop` and cannot silently go stale; a notebook's stored outputs can disagree with
+  its cells, diffs of `.ipynb` are unreadable in review, and it would need Jupyter in the workspace. The
+  rendered Markdown goes straight into the report chapters, which is what the guide asks the notebooks to feed.
+- **Affects:** C-FR-17, C-FR-21 and the K5 recovery rows of `docs/report/lane-c.md`, which cite the script
+  and its Markdown as the evidence.
+- **If changed:** a notebook can import the same study functions and render them; the scripts stay the
+  source of the numbers.
+
+### DL-052 The K5 recovery report is redrawn with intervals from its stored table
+
+- **Asked:** C-NFR-14 needs an uncertainty and a sample size on every reported estimate, and the K5 recovery
+  coverages were bare percentages. Must the 7-minute study be rerun to add intervals?
+- **Decided:** no. Each coverage now carries its hits out of n and a 95% Wilson score interval, and the report
+  names the parameters whose lower bound sits under the pass bar. `recovery_study.py --rerender` redraws the
+  report from the table it already holds: a coverage is hits/50 printed as a whole percent, which gives the hit
+  count exactly (the parser refuses a value that does not round-trip). The pass rule is the guide's, on the
+  point coverage. A full run prints the same columns.
+- **Why:** the study is seeded and deterministic, so a rerun would reproduce the same counts; redrawing changes
+  no number and costs seconds. Wilson rather than the Wald interval because coverages of 48 to 50 out of 50
+  are typical, where Wald collapses to a point or leaves [0, 1].
+- **Affects:** `libs/qs_quant/tests/calibration/recovery.py` (`wilson_interval`, `parse_table`),
+  `libs/qs_quant/studies/recovery_study.py`, `docs/report/k5-recovery.md`.
+- **If changed:** a different interval (Clopper-Pearson) is a change to `wilson_interval` and a `--rerender`.
+
+### DL-053 The token and JWKS fetches get the ServiceClient's retry and breaker rules
+
+- **Asked:** A-NFR-09 wants a timeout, a retry budget and a circuit breaker on every remote call. The K3
+  `ServiceClient` had all three, but the kit's own two calls, the service-token fetch and the JWKS fetch, had a
+  timeout only. Which rules should they follow?
+- **Decided:** the same ones, through one helper, `send_guarded` with a `RetryBudget` and a `CircuitBreaker`
+  (`qs_template.service_client`). No answer (connect error, timeout) and 429, 502, 503, 504 are retried and
+  count against the breaker; another 5xx counts but is not retried; a 4xx is neither; an open breaker fails the
+  call without sending it. Budgets: the token fetch 2 retries from 0.2 s (capped at 2 s), the JWKS fetch 2
+  retries from 0.1 s (capped at 1 s) because it runs inside a request. Each provider instance has its own
+  breaker (5 failures, 30 s). Failures surface exactly as before: a 503 `service-token-unavailable`, and for
+  JWKS the cached keys, or a 503 `auth-unavailable` when there are none.
+- **Why:** one rule set for every remote call is what the requirement asks and what a reviewer can check in
+  one place; a 4xx (refused credentials, a wrong URL) does not get better with retries.
+- **Affects:** `libs/qs_template/src/qs_template/service_client.py`, `libs/qs_template/src/qs_template/auth.py`,
+  `libs/qs_template/tests/test_remote_call_guards.py`.
+- **If changed:** budgets and breaker thresholds are constructor arguments (`budget=`, `breaker=`) of
+  `ClientCredentialsToken` and `JwksCache`.

@@ -64,11 +64,59 @@ def simulation() -> FastAPI:
     )
 
 
+def risk() -> FastAPI:
+    from qs_risk.main import build_app
+    from qs_risk.settings import RiskSettings
+
+    return build_app(
+        RiskSettings(
+            database_url=SecretStr("postgresql+asyncpg://unused:unused@127.0.0.1:1/unused"),
+            redis_url=SecretStr("redis://127.0.0.1:1"),
+            content_hash="0123456789ab",
+            auth_jwks_url="http://platform/api/platform/.well-known/jwks.json",
+        )
+    )
+
+
+def _throwaway_signing_key() -> str:
+    """A fresh RSA key in the form QS_SIGNING_KEY takes (base64 PEM): the platform app needs one to
+    build, and the key appears nowhere in the OpenAPI document."""
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    return base64.b64encode(pem).decode()
+
+
+def platform() -> FastAPI:
+    from qs_platform.main import build_app
+    from qs_platform.settings import PlatformSettings
+
+    return build_app(
+        PlatformSettings(
+            database_url=SecretStr("postgresql+asyncpg://unused:unused@127.0.0.1:1/unused"),
+            redis_url=SecretStr("redis://127.0.0.1:1"),
+            content_hash="0123456789ab",
+            signing_key=SecretStr(_throwaway_signing_key()),
+            signing_key_id="openapi-export",
+        )
+    )
+
+
 # Add a service here when it exists; each entry builds the app with placeholder settings
 SERVICES: dict[str, Callable[[], FastAPI]] = {
+    "platform": platform,
     "market": market,
     "trading": trading,
     "simulation": simulation,
+    "risk": risk,
 }
 
 

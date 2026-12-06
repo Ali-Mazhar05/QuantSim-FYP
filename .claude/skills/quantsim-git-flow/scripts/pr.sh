@@ -7,6 +7,9 @@
 #   pr.sh lane <a|b|c>            weekly lane PR: lane/<lane> into develop
 #   pr.sh promote <from> <to>     promotion: develop test | test acceptance |
 #                                 acceptance main | main develop (after a hotfix)
+#   pr.sh --dry-run [--head <branch>] [any of the above]
+#                                 print "<head> <base> <merge method>" and stop, without
+#                                 GitHub (ci/scripts/pr-routing-check.sh tests the routing)
 #
 # Task branches go to their lane: feature/a-* and bugfix/a-* into lane/a-trading,
 # b-* into lane/b-simulation, c-* into lane/c-quant. Every other feature/ or bugfix/
@@ -18,9 +21,19 @@ set -euo pipefail
 repo="Ali-Mazhar05/QuantSim-FYP"
 fail() { echo "PR FAIL: $*" >&2; exit 1; }
 
-command -v gh >/dev/null || fail "GitHub CLI (gh) is not installed"
-gh api "repos/$repo" --silent 2>/dev/null \
-  || fail "cannot reach $repo; run gh auth status (active account must have access)"
+dry_run=0
+head_override=""
+while [[ "${1:-}" == "--dry-run" || "${1:-}" == "--head" ]]; do
+  if [[ "$1" == "--dry-run" ]]; then dry_run=1; shift
+  else head_override="${2:?--head needs a branch}"; shift 2; fi
+done
+[[ -z "$head_override" || $dry_run -eq 1 ]] || fail "--head is only for --dry-run"
+
+if (( ! dry_run )); then
+  command -v gh >/dev/null || fail "GitHub CLI (gh) is not installed"
+  gh api "repos/$repo" --silent 2>/dev/null \
+    || fail "cannot reach $repo; run gh auth status (active account must have access)"
+fi
 
 lane_branch() {
   case "$1" in
@@ -70,7 +83,7 @@ else
       *) fail "unknown argument: $1" ;;
     esac
   done
-  head="$(git branch --show-current)"
+  head="${head_override:-$(git branch --show-current)}"
   case "$head" in
     feature/[abc]-*|bugfix/[abc]-*)
       lane="${head#*/}"; lane="${lane%%-*}"
@@ -85,6 +98,7 @@ else
       *) fail "--base must be develop or a lane branch, got $base_override" ;;
     esac
   fi
+  if (( dry_run )); then echo "$head $base $method"; exit 0; fi
   # Ask the GitHub API (retried: home connections drop git traffic now and then)
   remote_sha=""
   for _ in 1 2 3; do
@@ -105,6 +119,7 @@ Preflight passed locally."
   needs="Jenkins check"
 fi
 
+if (( dry_run )); then echo "$head $base $method"; exit 0; fi
 existing="$(gh pr list --repo "$repo" --head "$head" --base "$base" --state open --json url --jq '.[0].url')"
 if [[ -n "$existing" ]]; then
   url="$existing"

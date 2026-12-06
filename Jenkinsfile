@@ -62,6 +62,14 @@ def qsCheckout() {
   }
 }
 
+// The Deploy stage's checkout, plus A-NFR-15: no deploy onto a host below the free-space
+// minimum (20 GB). A function, not steps in the stage: the pipeline block compiles into one
+// JVM method capped at 64 KB, and each step inline there counts against it
+def deployCheckout() {
+  qsCheckout()
+  sh 'DISK_ENFORCE=true ci/scripts/disk-check.sh'
+}
+
 def ghcrLogin() {
   withCredentials([usernamePassword(credentialsId: 'ghcr-push', usernameVariable: 'GHCR_USER', passwordVariable: 'GHCR_TOKEN')]) {
     sh 'echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin'
@@ -140,6 +148,15 @@ pipeline {
         stage('Pipeline scripts') {
           steps {
             sh 'ci/scripts/shellcheck.sh'
+          }
+        }
+
+        // Pull requests only: the commits a PR adds must hold no secret (C-NFR-12). Branch
+        // builds come from merged PRs, which were scanned already
+        stage('Secret scan') {
+          when { changeRequest() }
+          steps {
+            sh "ci/scripts/secret-scan.sh '${env.CHANGE_TARGET}'"
           }
         }
 
@@ -272,7 +289,7 @@ pipeline {
         // build 128 waited 14 minutes for one and then ran out of time mid-gate.
         // 35 minutes, as the DEV gate also calibrates and runs a Monte Carlo simulation
         timeout(time: 35, unit: 'MINUTES') {
-          script { qsCheckout() }
+          script { deployCheckout() }
           lock(resource: "env-${env.QS_ENV}") {
             script {
               ghcrLogin()
@@ -303,6 +320,11 @@ pipeline {
                   // fails the deploy, so DEV is not verified
                   if (env.QS_ENV == 'dev') {
                     sh 'ci/scripts/trading-live-check.sh dev'
+                    // Lane C: a small TDA analysis through the risk API, its artifacts and
+                    // read timings; runs once ci/scripts/risk-live-check.sh exists
+                    if (fileExists('ci/scripts/risk-live-check.sh')) {
+                      sh 'ci/scripts/risk-live-check.sh dev'
+                    }
                   }
                 } catch (err) {
                   if (env.QS_ENV in ['acc', 'prod']) {

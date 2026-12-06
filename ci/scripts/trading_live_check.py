@@ -21,14 +21,16 @@ only. Through the gateway it:
     fingerprint, the final value and every event apart from the environment it names;
     or, on the real feed (QS_LIVE_REAL_FEED), a momentum portfolio on an active replay of
     the market service runs twice to the same hash, and one on a path of a completed
-    simulation run of the simulation service (each skipped while there is none);
-    then A-NFR-01: runs the 40 x 252 benchmark in under 60 s (QS_LIVE_BENCHMARK_ENV_ID);
+    simulation run of the simulation service, and an ensemble of that run's first 20
+    paths, computed twice to the same distribution hash (A20; each skipped while there
+    is none); then A-NFR-01: runs the 40 x 252 benchmark in under 60 s (QS_LIVE_BENCHMARK_ENV_ID);
  9. last, the load step (QS_LIVE_LOAD): logs the queue depth, then finds (or, the first
     time, creates) the strategy "live check load" and the 100 portfolios "live check load
-    001" to "100" on the demo environment, and submits one run for each, one after the
-    other, each with a new Idempotency-Key; the 202 must come back in under 800 ms at p95
-    (A-NFR-02). A 409 (a run from an earlier deploy still in progress) is left out of the
-    timing; more than 10 of them fail the step. Then 100 reads spread over
+    001" to "100" on the demo environment, and submits one run for each, 10 at a time
+    (QS_LIVE_LOAD_CONCURRENCY), each with a new Idempotency-Key; under that concurrent
+    load the 202 must come back in under 800 ms at p95 (A-NFR-02). A 409 (a run from an
+    earlier deploy still in progress) is left out of the timing; more than 10 of them fail
+    the step. Then 100 reads spread over
     /fills, /value-series, /state, /metrics and /events of the portfolio of step 2, while
     those runs execute, in under 2 s at p95 (A-NFR-03). The 100 runs are not waited for.
 
@@ -47,6 +49,7 @@ Settings, from the environment (the passwords are never printed):
   QS_LIVE_SIMULATION_PATH   optional: the path of that run (default: its median path)
   QS_LIVE_BENCHMARK_ENV_ID  optional: the benchmark environment of step 8
   QS_LIVE_LOAD              optional: non-empty runs the load step (step 9)
+  QS_LIVE_LOAD_CONCURRENCY  optional: submits in flight at once in step 9 (default 10)
 
 ``python trading_live_check.py --self-test`` runs the chain check's and the percentile's
 own examples.
@@ -61,7 +64,8 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -717,6 +721,81 @@ def check_simulation_path(api: Api, token: str, name: str) -> None:
     )
 
 
+ENSEMBLE_PATHS = 20
+"""Paths the live ensemble runs: enough for K6's VaR (20 returns), short enough for DEV."""
+
+
+def check_ensemble(api: Api, token: str, name: str) -> None:
+    """The ensemble backtest (A20, I2-48): a momentum portfolio on a completed simulation run
+    is run over its first paths (at most 20) as an ensemble, twice (the second with a new
+    Idempotency-Key, so it is computed again from scratch). Both must succeed over every path
+    with the same distribution hash, P(loss) and VaR: the same seed gives the same
+    distribution. Without such a run the step is skipped with the reason."""
+    found = simulation_path(api, token)
+    if isinstance(found, str):
+        log(f"ensemble: skipped, {found}")
+        return
+    run_id, _, label = found
+    run = api.expect(200, "GET", f"{SIMULATION}/runs/{run_id}", token=token)
+    paths = min(ENSEMBLE_PATHS, int(run.get("n_paths") or 1))
+    strategy = api.expect(
+        201,
+        "POST",
+        f"{TRADING}/strategies",
+        token=token,
+        body={
+            "name": f"{name} ensemble",
+            "kind": "momentum",
+            "params": {"lookback": 20, "top_n": 2, "rebalance_every": 5, "max_position": "0.5"},
+        },
+    )
+    portfolio = api.expect(
+        201,
+        "POST",
+        f"{TRADING}/portfolios",
+        token=token,
+        body={
+            "name": f"{name} ensemble",
+            "strategy_id": strategy["id"],
+            "initial_capital": "100000",
+            "cost_model": {"fixed": "1.00", "per_share": "0", "pct": "0.0005"},
+            "slippage_model": {"kind": "fixed_bps", "bps": "10"},
+            "simulation_run_id": run_id,
+            "path_index": 0,
+        },
+    )
+    base = f"{TRADING}/portfolios/{portfolio['id']}/ensembles"
+    started = time.monotonic()
+    results = []
+    for key in (None, f"live-ensemble-{uuid.uuid4()}"):
+        headers = {"Idempotency-Key": key} if key else None
+        accepted = api.expect(
+            202, "POST", base, token=token, body={"paths": paths}, headers=headers
+        )
+        done = wait_for_run(api, token, f"{base}/{accepted['ensemble_id']}", 600.0)
+        if len(done.get("outcomes") or []) != paths:
+            raise LiveCheckFailed(
+                f"ensemble {accepted['ensemble_id']} stored {len(done.get('outcomes') or [])} "
+                f"of {paths} paths"
+            )
+        results.append(done)
+    first, second = results
+    if first["id"] == second["id"]:
+        raise LiveCheckFailed("a new Idempotency-Key returned the same ensemble")
+    for field in ("distribution_hash", "p_loss", "mean_return", "var_95", "cvar_95"):
+        if first.get(field) != second.get(field):
+            raise LiveCheckFailed(
+                f"ensemble: the second ensemble's {field} ({second.get(field)}) is not the "
+                f"first's ({first.get(field)})"
+            )
+    log(
+        f"ensemble: {label}, {paths} paths twice in {time.monotonic() - started:.0f}s, the same "
+        f"distribution {first.get('distribution_hash')}; P(loss) {first.get('p_loss')}, mean "
+        f"return {first.get('mean_return')}, VaR95 {first.get('var_95')}, CVaR95 "
+        f"{first.get('cvar_95')}"
+    )
+
+
 def percentile(values: Sequence[float], share: float) -> float:
     """Nearest-rank percentile: the smallest value with at least ``share`` of the values at
     or below it.
@@ -786,6 +865,8 @@ def check_ops_metrics(api: Api, token: str, viewer_token: str | None) -> None:
 LOAD_RUNS = 100
 LOAD_READS = 100
 SUBMIT_P95_LIMIT_SECONDS = 0.8
+LOAD_CONCURRENCY = 10
+"""Run submits in flight at once during the load step (A-NFR-02 is a load measurement)."""
 READ_P95_LIMIT_SECONDS = 2.0
 READ_ROUTES = ("/fills", "/value-series", "/state", "/metrics", "/events")
 
@@ -887,6 +968,43 @@ def load_portfolios(api: Api, token: str, env_id: str) -> list[str]:
     return [found[name] for name in names]
 
 
+def run_concurrently[T, R](work: Callable[[T], R], items: Sequence[T], concurrency: int) -> list[R]:
+    """``work`` on every item, at most ``concurrency`` at a time; the results in the
+    items' order. The first exception raised is re-raised once all calls have ended.
+
+    >>> import threading
+    >>> lock, active, peak = threading.Lock(), [0], [0]
+    >>> def square(n: int) -> int:
+    ...     with lock:
+    ...         active[0] += 1
+    ...         peak[0] = max(peak[0], active[0])
+    ...     time.sleep(0.01)
+    ...     with lock:
+    ...         active[0] -= 1
+    ...     return n * n
+    >>> run_concurrently(square, list(range(12)), 4)
+    [0, 1, 4, 9, 16, 25, 36, 49, 64, 81, 100, 121]
+    >>> 1 < peak[0] <= 4
+    True
+    >>> run_concurrently(square, [], 4)
+    []
+    """
+    if concurrency < 1:
+        raise LiveCheckFailed(f"the concurrency must be at least 1, got {concurrency}")
+    if not items:
+        return []
+    with ThreadPoolExecutor(max_workers=min(concurrency, len(items))) as pool:
+        return list(pool.map(work, items))
+
+
+def load_concurrency() -> int:
+    raw = _setting("QS_LIVE_LOAD_CONCURRENCY", str(LOAD_CONCURRENCY))
+    try:
+        return int(raw)
+    except ValueError:
+        raise LiveCheckFailed(f"QS_LIVE_LOAD_CONCURRENCY must be a whole number: {raw}") from None
+
+
 def run_load(api: Api, token: str, env_id: str, read_base: str) -> None:
     """A-NFR-02 and A-NFR-03 (step 9). Runs last: the runs it queues are left to the
     worker, so nothing after it waits behind them. It reuses the same strategy and 100
@@ -897,14 +1015,22 @@ def run_load(api: Api, token: str, env_id: str, read_base: str) -> None:
         f"before the load step: {before.get('queued')} engine runs queued, "
         f"{before.get('running')} running (oldest queued {before.get('oldest_queued_seconds')}s)"
     )
-    submits: list[float] = []
-    in_progress = 0
-    for n, portfolio_id in enumerate(load_portfolios(api, token, env_id), start=1):
+    portfolios = load_portfolios(api, token, env_id)
+    concurrency = load_concurrency()
+
+    def submit(portfolio_id: str) -> tuple[str, int, Any, float]:
         path = f"{TRADING}/portfolios/{portfolio_id}/runs"
         key = {"Idempotency-Key": f"live-load-{uuid.uuid4()}"}
         started = time.perf_counter()
         status, accepted = api.call("POST", path, token=token, headers=key)
-        elapsed = time.perf_counter() - started
+        return path, status, accepted, time.perf_counter() - started
+
+    wall_started = time.perf_counter()
+    answers = run_concurrently(submit, portfolios, concurrency)
+    wall = time.perf_counter() - wall_started
+    submits: list[float] = []
+    in_progress = 0
+    for n, (path, status, accepted, elapsed) in enumerate(answers, start=1):
         if status == 409:
             # A run of this portfolio from an earlier deploy is still queued or running
             in_progress += 1
@@ -925,7 +1051,10 @@ def run_load(api: Api, token: str, env_id: str, read_base: str) -> None:
             "not keeping up"
         )
     p95 = percentile(submits, 0.95)
-    log(f"A-NFR-02 {len(submits)} run submits: {latency_summary(submits)}")
+    log(
+        f"A-NFR-02 {len(submits)} run submits, {concurrency} at a time, in {wall:.1f}s "
+        f"({len(answers) / wall:.0f}/s): {latency_summary(submits)}"
+    )
     if p95 >= SUBMIT_P95_LIMIT_SECONDS:
         raise LiveCheckFailed(
             f"A-NFR-02: the run submit p95 is {p95 * 1000:.0f} ms, over "
@@ -1051,6 +1180,7 @@ def live_check() -> None:
     if os.environ.get("QS_LIVE_REAL_FEED", ""):
         check_real_feed(api, token, name)
         check_simulation_path(api, token, name)
+        check_ensemble(api, token, name)
     benchmark = os.environ.get("QS_LIVE_BENCHMARK_ENV_ID", "")
     if benchmark:
         run_benchmark(api, token, benchmark, name)

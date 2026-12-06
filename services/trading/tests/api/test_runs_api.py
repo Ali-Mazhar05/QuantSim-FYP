@@ -108,6 +108,54 @@ async def test_a_submit_for_an_unknown_portfolio_is_404_and_queues_nothing() -> 
         assert store.jobs == {}
 
 
+async def test_a_replay_run_can_be_paced_by_a_replay_session() -> None:
+    store = FakeStore()
+    async with client_for(fake_app(store)) as http:
+        portfolio_id = await _portfolio(http, store)
+        runs = f"{API}/portfolios/{portfolio_id}/runs"
+        session_id = str(uuid.uuid4())
+        submitted = await http.post(
+            runs, json={"replay_session_id": session_id}, headers=as_role(Role.QUANT)
+        )
+        assert submitted.status_code == 202, submitted.text
+        status = await http.get(
+            f"{runs}/{submitted.json()['job_id']}", headers=as_role(Role.VIEWER)
+        )
+        assert status.json()["replay_session_id"] == session_id
+
+        # An empty body still runs unpaced
+        store.finish_runs(uuid.UUID(portfolio_id))
+        plain = await http.post(
+            runs, json={}, headers={**as_role(Role.QUANT), "Idempotency-Key": "unpaced"}
+        )
+        assert plain.status_code == 202, plain.text
+        unpaced = await http.get(f"{runs}/{plain.json()['job_id']}", headers=as_role(Role.VIEWER))
+        assert unpaced.json()["replay_session_id"] is None
+
+
+async def test_pacing_a_simulation_portfolio_is_409_not_a_replay() -> None:
+    store = FakeStore()
+    async with client_for(fake_app(store)) as http:
+        quant = as_role(Role.QUANT)
+        strategy = await http.post(f"{API}/strategies", json=MOMENTUM, headers=quant)
+        body = portfolio_body(
+            strategy.json()["id"],
+            replay_environment_id=None,
+            simulation_run_id=str(uuid.uuid4()),
+            path_index=0,
+        )
+        created = await http.post(f"{API}/portfolios", json=body, headers=quant)
+        assert created.status_code == 201, created.text
+        response = await http.post(
+            f"{API}/portfolios/{created.json()['id']}/runs",
+            json={"replay_session_id": str(uuid.uuid4())},
+            headers=quant,
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["type"] == "urn:quantsim:problem:not-a-replay"
+        assert store.jobs == {}
+
+
 @pytest.mark.parametrize("key", ["", "k" * 201])
 async def test_a_bad_idempotency_key_is_422(key: str) -> None:
     store = FakeStore()

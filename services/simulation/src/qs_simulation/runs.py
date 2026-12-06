@@ -12,7 +12,6 @@ repair, which is deterministic). ``regenerate`` builds the same paths again, bit
 """
 
 import asyncio
-import os
 import secrets
 import time
 import uuid
@@ -75,6 +74,7 @@ from qs_template.messaging import add_event
 log = get_logger(__name__)
 
 KIND = "monte_carlo"
+DRAWN_SEED_BITS = 53  # the integers JavaScript holds exactly
 INVALID_RUN = "urn:quantsim:problem:invalid-run"
 RUN_TOO_LARGE = "urn:quantsim:problem:run-too-large"
 NOT_FOUND = ServiceError(
@@ -124,12 +124,6 @@ class RunRequest:
 
 def _iso(value: date | None) -> str | None:
     return None if value is None else value.isoformat()
-
-
-def shard_workers(configured: int, cpus: int | None = None) -> int:
-    """Processes that generate shards: the configured number, or one core fewer than there are, so
-    the API keeps a core (B-NFR-14); never fewer than one."""
-    return configured or max(1, (cpus or os.cpu_count() or 2) - 1)
 
 
 def _invalid(detail: str) -> ServiceError:
@@ -215,7 +209,8 @@ class RunService:
         """Queue a run; the same idempotency key returns the run that already exists (409 when it
         was asked for something else). Returns the run id and whether it was newly queued."""
         await self._check(request)
-        seed = request.seed if request.seed is not None else secrets.randbits(63)
+        # a drawn seed stays below 2^53, so a browser can show it exactly and it can be reused
+        seed = request.seed if request.seed is not None else secrets.randbits(DRAWN_SEED_BITS)
         payload = {**request.config(), "seed": seed, "created_by": str(actor)}
         submitted = await self._queue.submit(
             self._session, KIND, payload, idempotency_key=idempotency_key

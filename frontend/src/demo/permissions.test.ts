@@ -28,6 +28,11 @@ describe('page access by role', () => {
     expect(canOpen('Analyst', '/trading/strategies')).toBe(true)
   })
 
+  it('lets a viewer open the TDA page, which hides the start form without run_tda', () => {
+    expect(pageCapability('/risk/tda-analysis')).toBeNull()
+    expect(canOpen('Viewer', '/risk/tda-analysis')).toBe(true)
+  })
+
   it('leaves unknown pages open so the not-found page can show', () => {
     expect(pageCapability('/does-not-exist')).toBeNull()
     expect(canOpen('Viewer', '/does-not-exist')).toBe(true)

@@ -130,6 +130,34 @@ export function rememberRun(portfolioId: string, jobId: string): void {
 /** How often a queued or running backtest is asked for its status. */
 export const RUN_POLL_MS = 1000
 
+// ---- Ensemble backtests (A20) ----
+
+export type EnsembleAccepted = Schemas['EnsembleAccepted']
+
+export type EnsembleSummary = Schemas['EnsembleSummaryOut']
+
+export type Ensemble = Schemas['EnsembleOut']
+
+/** The most paths one ensemble runs, as the API allows. */
+export const MAX_ENSEMBLE_PATHS = 100
+
+/** Runs the portfolio's spec over paths 0 .. paths-1 of its simulation run. Asking again for
+ * the same path count answers with the ensemble already made (`created: false`). */
+export function startEnsemble(portfolioId: string, paths: number, options: RequestOptions = {}): Promise<EnsembleAccepted> {
+  return apiPost('/api/trading/portfolios/{portfolio_id}/ensembles', { paths }, { path: { portfolio_id: portfolioId }, ...options })
+}
+
+export function listEnsembles(portfolioId: string, options: RequestOptions = {}): Promise<EnsembleSummary[]> {
+  return apiGet('/api/trading/portfolios/{portfolio_id}/ensembles', { path: { portfolio_id: portfolioId }, ...options })
+}
+
+export function getEnsemble(portfolioId: string, ensembleId: string, options: RequestOptions = {}): Promise<Ensemble> {
+  return apiGet('/api/trading/portfolios/{portfolio_id}/ensembles/{ensemble_id}', {
+    path: { portfolio_id: portfolioId, ensemble_id: ensembleId },
+    ...options,
+  })
+}
+
 // ---- Trade log and projections ----
 
 export type EventType =

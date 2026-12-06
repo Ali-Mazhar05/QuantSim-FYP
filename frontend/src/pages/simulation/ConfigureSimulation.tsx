@@ -13,12 +13,11 @@ import { useCan } from '../../demo/useCan'
 import { classifyError } from '../../hooks/apiError'
 import { simulationKeys } from '../../hooks/keys/simulation'
 import { useEnvironments } from '../../hooks/useEnvironments'
-import { useCalibrations, useCreateRun } from '../../hooks/useSimulation'
+import { useCalibrations, useCreateRun, useRunLimits } from '../../hooks/useSimulation'
+import { ApiError } from '../../services/api/client'
 import { CalibrationRefusedError, type ModelName, ensureCalibrations } from '../../services/api/simulation'
-
-// The demo size of a run (DL-041): 1,000 paths of 252 sessions, stored in full.
-export const PATHS = 1000
-export const STEPS = 252
+import RunSizeFields from './RunSizeFields'
+import { DEFAULT_PATHS, DEFAULT_STEPS, checkRunSize } from './runSize'
 
 // Regime switching has no generator or fit in this iteration: shown as Extended, not selectable.
 const MODELS: { id: ModelName | null; name: string; description: string; extended?: boolean }[] = [
@@ -35,16 +34,20 @@ export default function ConfigureSimulation() {
   const queryClient = useQueryClient()
   const canLaunch = useCan('launch_simulations')
   const { active, environments, error: environmentError } = useEnvironments()
-  const { calibrations } = useCalibrations()
+  const { calibrations, error: calibrationError } = useCalibrations()
   const createRun = useCreateRun()
   const [model, setModel] = useState<ModelName>('gbm')
   const [phase, setPhase] = useState<Phase>('idle')
   const [problem, setProblem] = useState<string | null>(null)
-  // one key per page visit: a double click starts one run, not two
-  const runKey = useRef(crypto.randomUUID())
+  const [size, setSize] = useState({ paths: String(DEFAULT_PATHS), steps: String(DEFAULT_STEPS), seed: '' })
+  const { limits } = useRunLimits()
+  // one key per request: a double click starts one run, and a changed setting is a new request
+  // (the service refuses a key that was already used for something else)
+  const runKey = useRef({ request: '', key: '' })
 
   const chosen = MODELS.find((m) => m.id === model)
   const symbols = active?.instruments ?? []
+  const check = checkRunSize(size, symbols.length, limits)
   const fitted = active
     ? calibrations?.find(
         (c) =>
@@ -55,9 +58,23 @@ export default function ConfigureSimulation() {
       )
     : undefined
   const busy = phase !== 'idle'
+  // what the page needs before it can offer a run: the environments and the stored fits
+  const loading = (environments === null && !environmentError) || (calibrations === null && !calibrationError)
+
+  /** A calibration the service refused with a 422 problem (too little history, a model's own
+   *  reason): at submit, or when the job's outcome is read. Named for its instrument when known. */
+  function refusalOf(error: unknown): string | null {
+    if (!(error instanceof ApiError) || error.status !== 422) return null
+    const { code, reason, instrument_id: instrumentId } = error.body
+    if (typeof code !== 'string' || typeof reason !== 'string') return null
+    const index = typeof instrumentId === 'string' ? (active?.instrumentIds.indexOf(instrumentId) ?? -1) : -1
+    const symbol = index >= 0 ? active?.instruments[index] : undefined
+    return `The ${chosen?.name} model was refused${symbol ? ` for ${symbol}` : ''}: ${reason}`
+  }
 
   async function start() {
-    if (!active) return
+    if (!active || !check.valid || check.paths === null || check.steps === null) return
+    const { paths, steps, seed } = check
     setProblem(null)
     setPhase('fitting')
     try {
@@ -72,21 +89,22 @@ export default function ConfigureSimulation() {
       })
       await queryClient.invalidateQueries({ queryKey: simulationKeys.calibrations() })
       setPhase('starting')
-      const run = await createRun.mutateAsync({
-        body: {
-          model,
-          instruments: instruments.map((inst, i) => ({ instrument_id: inst.id, calibration_id: ids[i] })),
-          n_paths: PATHS,
-          n_steps: STEPS,
-        },
-        key: runKey.current,
-      })
+      const body = {
+        model,
+        instruments: instruments.map((inst, i) => ({ instrument_id: inst.id, calibration_id: ids[i] })),
+        n_paths: paths,
+        n_steps: steps,
+        ...(typeof seed === 'number' ? { seed } : {}),
+      }
+      const request = JSON.stringify(body)
+      if (runKey.current.request !== request) runKey.current = { request, key: crypto.randomUUID() }
+      const run = await createRun.mutateAsync({ body, key: runKey.current.key })
       navigate(`/simulation/run/${run.id}`)
     } catch (error) {
       setProblem(
         error instanceof CalibrationRefusedError
           ? `The ${chosen?.name} model was refused for ${error.symbol}: ${error.reason}`
-          : classifyError(error).message,
+          : (refusalOf(error) ?? classifyError(error).message),
       )
       setPhase('idle')
     }
@@ -101,7 +119,13 @@ export default function ConfigureSimulation() {
         breadcrumbs={[{ label: 'Simulations', to: '/simulation/runs' }, { label: 'Configure' }]}
       />
 
+      {loading && (
+        <p role="status" data-testid="configure-loading" className="text-sm text-[var(--color-text-muted)]">
+          Loading environments and calibrations…
+        </p>
+      )}
       {environmentError && <ErrorNote error={environmentError} />}
+      {calibrationError && <ErrorNote error={calibrationError} />}
       {environments !== null && !active && (
         <p role="status" className="text-sm text-[var(--color-text-secondary)]">
           There is no market environment to simulate yet. Create one first.
@@ -149,10 +173,11 @@ export default function ConfigureSimulation() {
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <Item label="Environment" value={active?.name ?? '—'} />
             <Item label="Instruments" value={symbols.join(', ') || '—'} mono />
-            <Item label="Paths" value={PATHS.toLocaleString()} mono />
-            <Item label="Time Steps" value={String(STEPS)} mono />
             <Item label="Confidence" value="95%" mono />
           </dl>
+          <div className="mt-4">
+            <RunSizeFields value={size} check={check} instruments={symbols.length} disabled={busy || !canLaunch} onChange={setSize} />
+          </div>
         </Panel>
 
         <Panel
@@ -193,7 +218,7 @@ export default function ConfigureSimulation() {
       )}
 
       <div className="flex justify-end">
-        <Button icon={ArrowRight} disabled={!canLaunch || !active || busy} onClick={() => void start()}>
+        <Button icon={ArrowRight} disabled={!canLaunch || !active || busy || !check.valid} onClick={() => void start()}>
           Run Simulation
         </Button>
       </div>

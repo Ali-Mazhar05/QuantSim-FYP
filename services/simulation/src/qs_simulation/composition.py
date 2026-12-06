@@ -22,9 +22,9 @@ from qs_simulation.calibrations import KIND as CALIBRATE
 from qs_simulation.calibrations import make_handler as make_calibration_handler
 from qs_simulation.jobs import HANDLERS
 from qs_simulation.ports import Calibrator, CorrelationSource, PriceWindowSource, RiskCalculator
+from qs_simulation.resources import shard_workers
 from qs_simulation.runs import KIND as MONTE_CARLO
 from qs_simulation.runs import make_handler as make_run_handler
-from qs_simulation.runs import shard_workers
 from qs_simulation.settings import SimulationSettings
 from qs_simulation.stress import KIND as STRESS
 from qs_simulation.stress import make_handler as make_stress_handler
@@ -102,7 +102,7 @@ def build_handlers(
     handlers[STRESS] = make_stress_handler(
         database=database,
         risk=deps.risk,
-        workers=shard_workers(settings.shard_workers),
+        workers=shard_workers(settings.shard_workers, reserved=settings.api_reserved_cores),
         max_attempts=settings.job_max_attempts,
     )
     if deps.price_source is not None:
@@ -115,7 +115,7 @@ def build_handlers(
                 prices=deps.price_source,
                 correlations=deps.correlation_source,
                 risk=deps.risk,
-                workers=shard_workers(settings.shard_workers),
+                workers=shard_workers(settings.shard_workers, reserved=settings.api_reserved_cores),
                 max_attempts=settings.job_max_attempts,
             )
     return handlers

@@ -21,8 +21,11 @@ class SimulationSettings(ServiceSettings):
     embedded_workers: bool = False
 
     # Monte Carlo runs (B16, B-NFR-14)
-    # Processes that generate shards of a run; 0 means one fewer than the cores, at least one
+    # Processes that generate shards of a run; 0 means the CPUs this process may use (host count,
+    # affinity mask and cgroup quota, the smallest) less api_reserved_cores, at least one
     shard_workers: int = Field(default=0, ge=0)
+    # Cores left for the API and the job loop when shard_workers is 0
+    api_reserved_cores: int = Field(default=1, ge=0)
     # The most prices (paths x steps x instruments) a run may hold in memory while it is generated:
     # 60 million is about 480 MB of float64, which a laptop-hosted worker can take
     max_run_values: int = Field(default=60_000_000, ge=1)

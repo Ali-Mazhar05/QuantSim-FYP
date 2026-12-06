@@ -1,10 +1,11 @@
 """The queue depth an operator reads (B-NFR-13): counts per kind, the oldest wait, expired leases,
-and who may read it."""
+recent job durations, and who may read it."""
 
 import uuid
 from typing import Any
 
 import pytest
+from sqlalchemy import text
 
 from qs_template.auth import Role
 from tests.auth_support import bearer, make_token
@@ -26,6 +27,75 @@ async def test_an_empty_queue_is_zero_everywhere(run_world: RunWorld) -> None:
     assert await read(run_world) == {"queued": 0, "running": 0, "kinds": []}
 
 
+NO_DURATIONS = {
+    "window_hours": 24.0,
+    "count": 0,
+    "p50_seconds": None,
+    "p95_seconds": None,
+    "max_seconds": None,
+}
+
+
+async def test_a_finished_run_is_timed(run_world: RunWorld) -> None:
+    basket = await run_world.basket(2)
+    await complete(run_world, run_body(basket, n_paths=30, n_steps=3))
+    [monte_carlo] = [k for k in (await read(run_world))["kinds"] if k["kind"] == "monte_carlo"]
+    timed = monte_carlo["durations"]
+    assert timed["count"] == 1 and timed["window_hours"] == 24.0
+    assert 0 <= timed["p50_seconds"] == timed["p95_seconds"] == timed["max_seconds"] < 60
+
+
+async def test_durations_are_the_p50_and_p95_of_the_last_day_per_kind(
+    run_world: RunWorld,
+) -> None:
+    # twenty finished jobs of 1..20 s today, one of 500 s two days ago, one still running
+    async with run_world.database.transaction() as session:
+        for seconds in range(1, 21):
+            await session.execute(
+                text(
+                    "INSERT INTO job (id, kind, idempotency_key, status, progress, started_at,"
+                    " finished_at) VALUES (:i, 'calibrate', :k, :s, 1, now() - make_interval("
+                    "secs => :d), now())"
+                ),
+                {
+                    "i": uuid.uuid4(),
+                    "k": f"timed-{seconds}",
+                    "s": "failed" if seconds == 20 else "succeeded",
+                    "d": float(seconds),
+                },
+            )
+        await session.execute(
+            text(
+                "INSERT INTO job (id, kind, idempotency_key, status, progress, started_at,"
+                " finished_at) VALUES (:i, 'calibrate', 'old', 'succeeded', 1,"
+                " now() - interval '2 days' - interval '500 seconds', now() - interval '2 days')"
+            ),
+            {"i": uuid.uuid4()},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO job (id, kind, idempotency_key, status, started_at)"
+                " VALUES (:i, 'calibrate', 'busy', 'running', now())"
+            ),
+            {"i": uuid.uuid4()},
+        )
+    [calibrate] = (await read(run_world))["kinds"]
+    timed = calibrate["durations"]
+    assert timed["count"] == 20  # the old job and the running one are not counted
+    assert timed["p50_seconds"] == pytest.approx(10.5, abs=0.01)
+    assert timed["p95_seconds"] == pytest.approx(19.05, abs=0.01)
+    assert timed["max_seconds"] == pytest.approx(20.0, abs=0.01)
+
+
+async def test_a_kind_with_nothing_finished_recently_has_empty_durations(
+    run_world: RunWorld,
+) -> None:
+    basket = await run_world.basket(2)
+    await submit(run_world, run_body(basket, n_paths=30, n_steps=3))
+    [monte_carlo] = (await read(run_world))["kinds"]
+    assert monte_carlo["durations"] == NO_DURATIONS
+
+
 async def test_it_counts_each_kind_by_state_and_times_the_oldest_wait(run_world: RunWorld) -> None:
     basket = await run_world.basket(2)
     await complete(run_world, run_body(basket, n_paths=30, n_steps=3))
@@ -41,8 +111,6 @@ async def test_it_counts_each_kind_by_state_and_times_the_oldest_wait(run_world:
 async def test_a_job_whose_worker_died_shows_as_an_expired_lease(run_world: RunWorld) -> None:
     basket = await run_world.basket(2)
     queued = await submit(run_world, run_body(basket, n_paths=30, n_steps=3))
-    from sqlalchemy import text
-
     async with run_world.database.transaction() as session:
         await session.execute(
             text(

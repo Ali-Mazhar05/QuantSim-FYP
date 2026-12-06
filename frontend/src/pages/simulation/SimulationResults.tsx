@@ -62,8 +62,11 @@ export default function SimulationResults() {
       : runs?.find((r) => r.parent_run_id === run.id && r.status === 'completed')
     : undefined
   const { quantiles: otherQuantiles } = useQuantiles(other?.id, Boolean(other))
-  const fan = quantiles ? fanOf(quantiles) : null
-  const otherFan = otherQuantiles ? fanOf(otherQuantiles, fan ? quantiles?.instruments[0]?.instrument_id : undefined) : null
+  // the instrument the fan draws: the picked one, else the run's first
+  const [picked, setPicked] = useState<string | undefined>(undefined)
+  const shown = quantiles?.instruments.find((i) => i.instrument_id === picked) ?? quantiles?.instruments[0]
+  const fan = quantiles ? fanOf(quantiles, shown?.instrument_id) : null
+  const otherFan = otherQuantiles ? fanOf(otherQuantiles, shown?.instrument_id) : null
   const short = (param ?? '').slice(0, 8)
 
   async function apply(code: string) {
@@ -88,7 +91,7 @@ export default function SimulationResults() {
         breadcrumbs={[{ label: 'Simulations', to: '/simulation/runs' }, { label: `#${short}` }]}
         description={
           run
-            ? `${MODEL_NAMES[run.model]} · ${run.symbols.join(', ')} · ${run.n_paths.toLocaleString()} paths · ${run.n_steps} steps${run.scenario ? ` · scenario ${run.scenario}` : ''}`
+            ? `${MODEL_NAMES[run.model]} · ${run.symbols.join(', ')} · ${run.n_paths.toLocaleString()} paths · ${run.n_steps} steps${Number.isSafeInteger(run.seed) ? ` · seed ${run.seed}` : ''}${run.scenario ? ` · scenario ${run.scenario}` : ''}`
             : undefined
         }
         action={
@@ -120,6 +123,23 @@ export default function SimulationResults() {
           <Panel
             title="Monte Carlo Fan Chart"
             subtitle={fan ? `${fan.symbol}: simulated price quantiles by step` : 'Simulated price quantiles by step'}
+            action={
+              quantiles && quantiles.instruments.length > 1 ? (
+                <select
+                  aria-label="Instrument"
+                  data-testid="fan-instrument"
+                  className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-xs"
+                  value={shown?.instrument_id}
+                  onChange={(e) => setPicked(e.target.value)}
+                >
+                  {quantiles.instruments.map((i) => (
+                    <option key={i.instrument_id} value={i.instrument_id}>
+                      {i.symbol}
+                    </option>
+                  ))}
+                </select>
+              ) : undefined
+            }
           >
             {fan ? (
               <MonteCarloFanChart

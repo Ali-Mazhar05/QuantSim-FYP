@@ -7,8 +7,10 @@
 #   dev  dev-smoke    sign-in and every page loads (A21); gates develop -> test
 #   test demo-spine   the demo spine (Lane B); gates test -> acceptance
 #
-# The suite lives in frontend/e2e/<suite>/. Until it exists the gate is skipped with a
-# notice, so the pipeline can carry the stage before the tests are written.
+# The suite lives in frontend/e2e/<suite>/. A missing suite fails the gate, and so does a
+# skipped test: a spine that skips itself proves nothing, so it may not count as green
+# (A-FR-21, A-NFR-16, B-FR-21). QS_E2E_ALLOW_SKIP=true lets skips through, for a one-off
+# run by hand only.
 #
 # The suites sign in as QS_E2E_USERNAME with QS_E2E_PASSWORD. When they are not set the
 # gate uses test.admin, which the platform's seed-test-users creates on every DEV and TEST
@@ -21,10 +23,7 @@ suite="${2:?usage: playwright-gate.sh <env> <suite>}"
 
 load_env "$env"
 
-if [[ ! -d "$REPO_ROOT/frontend/e2e/$suite" ]]; then
-  log "no Playwright suite at frontend/e2e/$suite yet; gate skipped"
-  exit 0
-fi
+[[ -d "$REPO_ROOT/frontend/e2e/$suite" ]] || die "no Playwright suite at frontend/e2e/$suite"
 
 case "$FRONTEND_TARGET" in
   pages)   base_url="$(pages_url)" ;;
@@ -74,4 +73,13 @@ run_in_image "$PLAYWRIGHT_IMAGE" -e CI=true -e PLAYWRIGHT_BASE_URL="$base_url" \
   npm ci --no-audit --no-fund
   npx playwright test "e2e/$QS_E2E_SUITE" --reporter=line,junit
 '
-log "Playwright suite $suite passed"
+
+# Playwright exits 0 when tests skip; the JUnit report says how many did
+report="$REPO_ROOT/frontend/reports/e2e-$suite.xml"
+[[ -f "$report" ]] || die "Playwright wrote no report at $report"
+skipped="$(grep -o -m 1 'skipped="[0-9]*"' "$report" | grep -o '[0-9][0-9]*' || true)"
+if (( ${skipped:-0} > 0 )) && [[ "${QS_E2E_ALLOW_SKIP:-false}" != "true" ]]; then
+  grep -o '<skipped[^>]*message="[^"]*"' "$report" | sed 's/^/  /' || true
+  die "Playwright suite $suite skipped ${skipped} test(s); a skipped spine does not pass the gate"
+fi
+log "Playwright suite $suite passed, nothing skipped"
