@@ -435,6 +435,14 @@ describe('Results page', () => {
     expect(screen.getByText(/Jump Diffusion · AAPL, MSFT · 1,000 paths · 252 steps/)).toBeInTheDocument()
   })
 
+  it('draws the first instrument and switches the fan with the instrument picker', async () => {
+    renderAt(`/simulation/results/${BASE_RUN}`)
+    expect(await screen.findByText('AAPL: simulated price quantiles by step')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByTestId('fan-instrument'), 'MSFT')
+    expect(screen.getByText('MSFT: simulated price quantiles by step')).toBeInTheDocument()
+    expect(screen.getByTestId('fan-chart')).toBeInTheDocument()
+  })
+
   it('draws the stressed median over the base fan and links to the stressed run', async () => {
     renderAt(`/simulation/results/${BASE_RUN}`)
     expect(await screen.findByTestId('fan-compare')).toBeInTheDocument()
