@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { delay, http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -235,7 +235,8 @@ describe('the Trade Replay page on the mock backend', () => {
   it('shows loading, then the stored log ready to play', async () => {
     renderAt(`/trading/replay/${RAN_PORTFOLIO_ID}`)
     expect(screen.getByTestId('loading')).toHaveTextContent('Loading the trade log…')
-    expect(await screen.findByTestId('replay-position')).toHaveTextContent('0 / 7')
+    // The controls show 0 / 0 while the log loads, so wait for the count, not the element
+    await waitFor(() => expect(screen.getByTestId('replay-position')).toHaveTextContent('0 / 7'))
     expect(screen.getByTestId('replay-status')).toHaveAttribute('data-status', 'Ready')
   })
 
