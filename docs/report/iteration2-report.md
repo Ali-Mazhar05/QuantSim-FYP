@@ -36,19 +36,18 @@ The totals of the three traceability tables, each lane in its own chapter's lege
 | A-FR | `lane-a.md` 4.1 | 21 | 1 | 0 | 22 |
 | A-NFR | `lane-a.md` 4.2 | 17 | 0 | 0 | 17 |
 | B-FR | `lane-b.md` 4.1 | 20 | 1 | 0 | 21 |
-| B-NFR | `lane-b.md` 4.2 | 15 | 0 | 1 | 16 |
+| B-NFR | `lane-b.md` 4.2 | 16 | 0 | 0 | 16 |
 | C-FR | `lane-c.md` 7.1 | 18 | 4 | 0 | 22 |
 | C-NFR | `lane-c.md` 7.2 | 15 | 0 | 0 | 15 |
 | **All functional** | | **59** | **6** | **0** | **65** |
-| **All non-functional** | | **47** | **0** | **1** | **48** |
-| **All** | | **106** | **6** | **1** | **113** |
+| **All non-functional** | | **48** | **0** | **0** | **48** |
+| **All** | | **107** | **6** | **0** | **113** |
 
 What is still partial or not proved, by lane:
 
 - **Lane A:** A-FR-22, the `v0.2.0` promotion to `main`, held for the 23 Dec release.
 - **Lane B:**
   - B-FR-07: the live stream, cut by design (the Replay page polls).
-  - B-NFR-16 (not proved): three consecutive green spine runs; TEST builds 45 and 46 are two.
 - **Lane C:**
   - C-FR-18 and 20: TEST evidence from Ali.
   - C-FR-21: the host line.
