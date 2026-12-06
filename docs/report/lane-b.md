@@ -158,7 +158,7 @@ something is not proved or not built, see section 7; **not proved** = it cannot 
 | B-NFR-13 progress events, duration, queue depth | `sim.progress` about every tenth, a structured line per run; `GET /api/simulation/admin/queue` (admin only) counts each kind by state and times the oldest wait (`tests/test_admin.py`, 5 tests) | pass |
 | B-NFR-14 memory limit, one thread per worker | `OMP_NUM_THREADS=1`, a shard pool of cores minus one, `max_run_values` caps a run; compose limits the simulation API and worker to 1 GB each and the relay to 128 MB (`deploy/compose/docker-compose.yml`) | pass |
 | B-NFR-15 four states on every page, layout unchanged | page tests per state; prototype layout kept (ADR 06) | pass |
-| B-NFR-16 three consecutive green spine runs | builds 41 and 42 were green, but 43 and 44 (6 Dec) failed the TDA gate on missing prices, so the count restarted; Jenkins `test` builds 45 and 46 (6 Dec, `fb4887e`) are green, each gated on the spine; one more green run of the `test` job makes three | not proved |
+| B-NFR-16 three consecutive green spine runs | builds 41 and 42 were green, but 43 and 44 (6 Dec) failed the TDA gate on missing prices, so the count restarted; Jenkins `test` builds 45 and 46 (6 Dec, `fb4887e`) and 47 (6 Dec, `3e4903d`) are three consecutive green deploys, each gated on the spine | pass |
 
 ## 5. Test results
 
@@ -191,8 +191,7 @@ stressed run reads its inputs from its parent, nothing from the market (DL-043).
 
 - **The real-data market tests** need the recorded corpus and are skipped in CI; all 120 passed in a local run on the finished stack (601 of 601 market tests); they also ran on
   the B12 branch before the merges. CI itself still skips them.
-- **The spine (B22)** passes on TEST as the deploy gate (Jenkins `test` builds 45 and 46); B-NFR-16
-  needs one more consecutive green run.
+- **The spine (B22)** passes on TEST as the deploy gate (Jenkins `test` builds 45, 46 and 47, three in a row, which proves B-NFR-16).
 - **B-FR-07** (live stream) was cut by design; the Replay page polls the session position (plan cut
   list, item 5).
 - Calibration reads prices when the job runs, not when it is submitted; a restatement between the two
