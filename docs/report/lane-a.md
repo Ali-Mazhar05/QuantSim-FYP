@@ -3,9 +3,9 @@
 Chapter, Iteration 2 (window 16 Nov to 23 Dec 2026). State of the code: `develop` at
 `4ad53db` (after #267), 6 Dec 2026, with the A20 stretch work (section 4.4): the trading
 worker reads Lane B's real market and simulation feeds with live checks on both, and both
-lanes' spines pass on a real replay on TEST (builds 39, 41 and 42). `v0.1.6` is on ACC and
-PROD. Every Lane A requirement is implemented except one part held for the release date:
-A-FR-22's `v0.2.0` promotion to `main` (23 Dec), marked **partial**. The run metrics'
+lanes' spines pass on a real replay on TEST (builds 39, 41 and 42). Every Lane A requirement
+is implemented: the Iteration 2 release `v0.2.0` went through DEV, TEST and ACC to PROD and
+was tagged on `main` on 6 Dec 2026 (#284 to #287, A-FR-22). The run metrics'
 risk ratios use the K6 metrics library (`qs_quant.metrics`) since 22 Nov.
 
 Lane A owns module M3, the event-sourced trading engine, from `trading_db` to the trading
@@ -264,7 +264,7 @@ are under `services/trading/tests/` unless stated; `::name` is the test function
 | A-FR-19 | Workers call other services without a user token | Implemented (#129, #131): platform-issued service tokens in every deployed environment | `libs/qs_template/tests/test_service_tokens.py::test_a_job_calling_thirty_minutes_later_gets_a_valid_token`, `::test_refuses_a_forged_service_token`, `::test_refuses_bad_service_tokens`, `::test_factory_prefers_real_tokens`; `unit/test_http_environment.py::test_with_a_client_secret_the_tokens_come_from_the_platform` |
 | A-FR-20 | Playwright DEV smoke gates promotion to TEST | Implemented | `frontend/e2e/dev-smoke/` (`smoke.spec.ts`, `trading-flow.spec.ts`, `lane-a-spine.spec.ts`); `ci/scripts/playwright-gate.sh`; `quantsim/dev-verified` required on the `develop -> test` PR |
 | A-FR-21 | pr.sh lane support; Jenkins runs both Playwright gates | Implemented; the TEST `demo-spine` gate is wired and switches on with real replay environments on TEST | pr.sh (A22, #84), verified by use; Jenkinsfile Deploy stage, `ci/scripts/playwright-gate.sh` |
-| A-FR-22 | CI builds only changed services; v0.2.0 promoted to main | Partial: building only changed services is implemented (content-hashed images: an unchanged service is promoted, not rebuilt) and released `v0.1.2` to `v0.1.6` through DEV, TEST, ACC and PROD (#94, #95, #98, #149 to #152, #172); `v0.1.7` is on DEV and TEST. Not done: the `v0.2.0` promotion to `main`, held for the 23 Dec release (A19) | `ci/components.conf`, `ci/scripts/plan.sh`, `ci/scripts/image-exists.sh`; tags `v0.1.2` to `v0.1.6` on `main` |
+| A-FR-22 | CI builds only changed services; v0.2.0 promoted to main | Implemented: building only changed services (content-hashed images: an unchanged service is promoted, not rebuilt) released `v0.1.2` to `v0.1.6` through DEV, TEST, ACC and PROD (#94, #95, #98, #149 to #152, #172). `v0.2.0` (A19) was bumped in #284 and promoted develop → test → acceptance → main in #285 to #287 on 6 Dec 2026, with `quantsim/dev-verified`, `test-verified` and `acceptance-signoff` green and the production deploy approved in Jenkins; no service changed since `v0.1.7`, so PROD runs the images TEST verified (same content hashes) | `ci/components.conf`, `ci/scripts/plan.sh`, `ci/scripts/image-exists.sh`; tags `v0.1.2` to `v0.1.6` and `v0.2.0` (`d22a3cb`) on `main` |
 
 ### 4.2 Non-functional requirements
 
@@ -292,12 +292,11 @@ are under `services/trading/tests/` unless stated; `::name` is the test function
 
 | | Implemented | Partial | Pending | Total |
 |---|---|---|---|---|
-| A-FR | 21 | 1 | 0 | 22 |
+| A-FR | 22 | 0 | 0 | 22 |
 | A-NFR | 17 | 0 | 0 | 17 |
 
-Still partial: only A-FR-22's second half, the `v0.2.0` promotion to `main`, which is the
-Iteration 2 release itself and is held for 23 Dec. Everything it needs is in place and has
-released `v0.1.2` to `v0.1.6` the same way.
+Nothing is partial or pending. The last open item, A-FR-22's `v0.2.0` promotion to `main`,
+was released on 6 Dec 2026 the same way as `v0.1.2` to `v0.1.6`.
 
 ### 4.4 Stretch work (A20)
 
@@ -480,7 +479,7 @@ Lane A rows, from the merged pull requests (to be confirmed by Ali before submis
 | Trading engine | Accounting core, execution, strategies, `trading_db`, engine job, projections and rebuild, trading API, HTTP feed adapters | #75, #87, #88, #89, #92, #96, #97, #100, #128 |
 | Trading pages | Five trading pages on the generated API client; the System page checks the trading service live | #130, #221 |
 | Quality | Trading live check, Playwright DEV gate and Lane A spine, TEST spine, DEV stand-in feed and live J2, live checks on the real market and simulation feeds, contract tests, coverage | #91, #101, #106, #110, #137, #139, #141, #142, #156, #159, #160, #163, #165, #192, #204, #208, #218 |
-| Delivery | Jenkins on the lab PC, content-hashed builds, deploy retries, database lock-down, webhook that follows the tunnel, CI network lock and test-container names, tunnel watchdog, service secrets, deploy timeout after the queue, Postgres connection limit, releases `v0.1.2` to `v0.1.7` | #84, #93, #94, #95, #98, #111, #126, #127, #149 to #152, #157, #164, #169, #172, #175, #182, #199, #206, #210, #212, #214 |
+| Delivery | Jenkins on the lab PC, content-hashed builds, deploy retries, database lock-down, webhook that follows the tunnel, CI network lock and test-container names, tunnel watchdog, service secrets, deploy timeout after the queue, Postgres connection limit, releases `v0.1.2` to `v0.1.7` and `v0.2.0` | #84, #93, #94, #95, #98, #111, #126, #127, #149 to #152, #157, #164, #169, #172, #175, #182, #199, #206, #210, #212, #214, #284 to #287 |
 
 ## 8. Tool use disclosure
 
