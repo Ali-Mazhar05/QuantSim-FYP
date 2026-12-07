@@ -388,6 +388,13 @@ describe('Run page', () => {
     expect(screen.getAllByTestId('where').at(-1)).toHaveTextContent(`/simulation/results/${RUNNING_RUN}`)
   })
 
+  it('switches the run page fan with the instrument picker', async () => {
+    renderAt(`/simulation/run/${BASE_RUN}`)
+    await userEvent.selectOptions(await screen.findByTestId('fan-instrument'), 'MSFT')
+    expect(screen.getByText(/^MSFT · /)).toBeInTheDocument()
+    expect(screen.queryByText('Simulated paths')).not.toBeInTheDocument()
+  })
+
   it('shows a failed run with its reason and a way back', async () => {
     server.use(
       http.get(`${SIMULATION}/runs/${RUNNING_RUN}`, () =>

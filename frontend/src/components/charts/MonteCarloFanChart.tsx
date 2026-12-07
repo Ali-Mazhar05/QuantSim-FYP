@@ -131,8 +131,9 @@ export default function MonteCarloFanChart({
         <span className="flex items-center gap-1.5"><span className="h-0.5 w-3" style={{ background: meanColor }} /> {bands ? "Median path" : "Mean path"}</span>
         {compare && <span className="flex items-center gap-1.5"><span className="h-0.5 w-3 border-t-2 border-dashed border-[var(--color-risk-severe)]" /> {compareLabel}</span>}
         <span className="flex items-center gap-1.5"><span className="h-0.5 w-3 border-t border-dashed border-[var(--color-risk-elevated)]" /> 5th / 95th percentile</span>
-        <span className="flex items-center gap-1.5"><span className="h-2 w-3 bg-[var(--color-accent)] opacity-30" /> Confidence band</span>
-        <span className="flex items-center gap-1.5"><span className="h-0.5 w-3 bg-[var(--color-accent)] opacity-40" /> Simulated paths</span>
+        <span className="flex items-center gap-1.5"><span className="h-2 w-3 bg-[var(--color-accent)] opacity-40" /> Middle 50% (25th to 75th)</span>
+        <span className="flex items-center gap-1.5"><span className="h-2 w-3 bg-[var(--color-accent)] opacity-15" /> Middle 90% (5th to 95th)</span>
+        {paths.length > 0 && <span className="flex items-center gap-1.5"><span className="h-0.5 w-3 bg-[var(--color-accent)] opacity-40" /> Simulated paths</span>}
       </div>
     </div>
   )
