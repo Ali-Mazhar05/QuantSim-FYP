@@ -43,6 +43,9 @@ export default function TdaStartForm({ onStarted }: { onStarted: (analysisId: st
   const toggle = (id: string) =>
     setPicked((now) => (now.includes(id) ? now.filter((x) => x !== id) : now.length < MAX_NAMES ? [...now, id] : now))
 
+  const selectable = Math.min(instruments.data?.length ?? 0, MAX_NAMES)
+  const allPicked = selectable > 0 && picked.length === selectable
+
   const problems: string[] = []
   if (picked.length < MIN_NAMES) problems.push(`Pick at least ${MIN_NAMES} instruments (${picked.length} picked).`)
   if (!range.from || !range.to || isInverted(range.from, range.to) || range.from === range.to) {
@@ -81,6 +84,19 @@ export default function TdaStartForm({ onStarted }: { onStarted: (analysisId: st
               Basket · {picked.length} of {MAX_NAMES}
             </div>
             <div className="mt-1.5 flex flex-wrap gap-2">
+              {instruments.data.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPicked(allPicked ? [] : instruments.data.slice(0, MAX_NAMES).map((i) => i.id))}
+                  className="mono rounded border px-3 py-1.5 text-xs font-semibold transition-colors border-[var(--color-accent-strong)] text-[var(--color-accent-strong)] hover:bg-[var(--color-accent)]/12"
+                >
+                  {allPicked
+                    ? 'Clear all'
+                    : instruments.data.length > MAX_NAMES
+                      ? `Select first ${MAX_NAMES}`
+                      : 'Select all'}
+                </button>
+              )}
               {instruments.data.map((inst) => (
                 <button
                   key={inst.id}

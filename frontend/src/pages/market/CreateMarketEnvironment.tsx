@@ -23,6 +23,12 @@ const DEFAULT_SELECTION = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL']
 
 type Preview = { symbol: string; candles: Candle[] } | { symbol: string; error: string }
 
+/** A simulation run takes at most this many instruments. */
+const MAX_SELECT_ALL = 40
+
+const allSelected = (instruments: MarketInstrument[], selected: string[]) =>
+  instruments.slice(0, MAX_SELECT_ALL).every((i) => selected.includes(i.symbol))
+
 export default function CreateMarketEnvironment() {
   const navigate = useNavigate()
   const advanceTo = useDemoStore((s) => s.advanceTo)
@@ -146,6 +152,19 @@ export default function CreateMarketEnvironment() {
           <EmptyState title="No instruments yet" description="An administrator adds instruments through the market API." />
         ) : (
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setSelected(allSelected(instruments, selected) ? [] : instruments.slice(0, MAX_SELECT_ALL).map((i) => i.symbol))
+              }
+              className="mono rounded border px-3 py-1.5 text-xs font-semibold transition-colors border-[var(--color-accent-strong)] text-[var(--color-accent-strong)] hover:bg-[var(--color-accent)]/12"
+            >
+              {allSelected(instruments, selected)
+                ? 'Clear all'
+                : instruments.length > MAX_SELECT_ALL
+                  ? `Select first ${MAX_SELECT_ALL}`
+                  : 'Select all'}
+            </button>
             {instruments.map((inst) => (
               <button
                 key={inst.symbol}
