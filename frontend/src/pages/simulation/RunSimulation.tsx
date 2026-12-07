@@ -1,4 +1,5 @@
 import { ArrowRight, RotateCcw } from 'lucide-react'
+import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import MonteCarloFanChart from '../../components/charts/MonteCarloFanChart'
 import Button from '../../components/forms/Button'
@@ -33,7 +34,10 @@ export default function RunSimulation() {
   const navigate = useNavigate()
   const { run, error } = useRun(id)
   const { quantiles } = useQuantiles(id, run?.status === 'completed')
-  const fan = quantiles ? fanOf(quantiles) : null
+  // the instrument the fan draws: the picked one, else the run's first
+  const [picked, setPicked] = useState<string | undefined>(undefined)
+  const shown = quantiles?.instruments.find((i) => i.instrument_id === picked) ?? quantiles?.instruments[0]
+  const fan = quantiles ? fanOf(quantiles, shown?.instrument_id) : null
   const short = (param ?? '').slice(0, 8)
 
   const pct = run ? Math.round((run.status === 'completed' ? 1 : run.progress) * 100) : 0
@@ -93,7 +97,27 @@ export default function RunSimulation() {
             )}
           </Panel>
 
-          <Panel title="Monte Carlo Ensemble" subtitle={`${run.symbols[0] ?? ''} · ${MODEL_NAMES[run.model]} · ${run.n_steps} steps`}>
+          <Panel
+            title="Monte Carlo Ensemble"
+            subtitle={`${fan?.symbol ?? run.symbols[0] ?? ''} · ${MODEL_NAMES[run.model]} · ${run.n_steps} steps`}
+            action={
+              quantiles && quantiles.instruments.length > 1 ? (
+                <select
+                  aria-label="Instrument"
+                  data-testid="fan-instrument"
+                  className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-xs"
+                  value={shown?.instrument_id}
+                  onChange={(e) => setPicked(e.target.value)}
+                >
+                  {quantiles.instruments.map((i) => (
+                    <option key={i.instrument_id} value={i.instrument_id}>
+                      {i.symbol}
+                    </option>
+                  ))}
+                </select>
+              ) : undefined
+            }
+          >
             {fan ? (
               <MonteCarloFanChart bands={fan.bands} height={260} />
             ) : (
