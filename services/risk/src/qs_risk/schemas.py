@@ -252,6 +252,66 @@ class ComplexOut(BaseModel):
     )
 
 
+class WindowSignalOut(BaseModel):
+    """One window's results at the analysis's scale ε (ADR 07 D11)."""
+
+    window_id: uuid.UUID
+    window_end: date
+    l1: float | None = Field(description="L1 norm of the landscape at ε; null if skipped")
+    complexity: float | None = Field(
+        description="Topological complexity, 0 to 100: the D6 score of the L1 norm at ε"
+    )
+    complexity_reason: str | None = Field(description="Why there is no complexity score")
+    landscape_distance: float | None = Field(
+        description="Distance at ε from the window before; null without an analysed window before"
+    )
+    threshold: float | None = Field(description="Flag threshold; null until 52 earlier distances")
+    flagged: bool = Field(description="A regime transition at ε (D7)")
+    shift: float | None = Field(
+        description="Regime-shift score, 0 to 100: the distance z-scored against the trailing year"
+    )
+    shift_reason: str | None = Field(description="Why there is no regime-shift score")
+
+
+class SignalOut(BaseModel):
+    """Every window's scores and flag at one scale ε, computed from the stored diagrams cut at
+    ε (C-FR-24). At ε = 2 they equal the stored scores and transitions."""
+
+    model_config = _example(
+        {
+            "analysis_id": EXAMPLE_ANALYSIS,
+            "scale": 1.21,
+            "default_scale": 1.21,
+            "exploratory": False,
+            "windows": [
+                {
+                    "window_id": EXAMPLE_WINDOW,
+                    "window_end": "2020-03-31",
+                    "l1": 0.0021,
+                    "complexity": 31.4,
+                    "complexity_reason": None,
+                    "landscape_distance": 0.0042,
+                    "threshold": 0.0031,
+                    "flagged": True,
+                    "shift": 88.0,
+                    "shift_reason": None,
+                }
+            ],
+        }
+    )
+
+    analysis_id: uuid.UUID
+    scale: float = Field(description="The filtration scale ε the results are computed at")
+    default_scale: float = Field(
+        description="The analysis's default ε: the median birth of each window's most "
+        "persistent loop (2 if none has a loop)"
+    )
+    exploratory: bool = Field(
+        description="True when ε is neither the default nor 2, the two scales the study tests"
+    )
+    windows: list[WindowSignalOut] = Field(description="Every stored window, in order")
+
+
 class ScoreOut(BaseModel):
     """One window's score, or the reason it has none."""
 

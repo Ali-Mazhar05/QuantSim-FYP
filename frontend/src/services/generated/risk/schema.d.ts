@@ -90,6 +90,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/risk/tda/analyses/{analysis_id}/signal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signal
+         * @description Every window's complexity, transition and regime-shift score at ``scale``, from the
+         *     stored H1 diagrams cut at ε (ADR 07 D11, C-FR-24).
+         */
+        get: operations["signal_api_risk_tda_analyses__analysis_id__signal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/risk/tda/analyses/{analysis_id}/transitions": {
         parameters: {
             query?: never;
@@ -203,7 +224,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Landscape */
+        /**
+         * Landscape
+         * @description The stored landscape, or the landscape of the diagram cut at ``scale`` (D11).
+         */
         get: operations["landscape_api_risk_tda_analyses__analysis_id__windows__window_id__landscape_get"];
         put?: never;
         post?: never;
@@ -805,6 +829,56 @@ export interface components {
             window_id: string;
         };
         /**
+         * SignalOut
+         * @description Every window's scores and flag at one scale ε, computed from the stored diagrams cut at
+         *     ε (C-FR-24). At ε = 2 they equal the stored scores and transitions.
+         * @example {
+         *       "analysis_id": "3b0c8f9e-5d6a-4c1b-9f3e-2a7d4e6b8c10",
+         *       "default_scale": 1.21,
+         *       "exploratory": false,
+         *       "scale": 1.21,
+         *       "windows": [
+         *         {
+         *           "complexity": 31.4,
+         *           "flagged": true,
+         *           "l1": 0.0021,
+         *           "landscape_distance": 0.0042,
+         *           "shift": 88,
+         *           "threshold": 0.0031,
+         *           "window_end": "2020-03-31",
+         *           "window_id": "7e1d2c3b-4a5f-4e6d-8c7b-9a0f1e2d3c4b"
+         *         }
+         *       ]
+         *     }
+         */
+        SignalOut: {
+            /**
+             * Analysis Id
+             * Format: uuid
+             */
+            analysis_id: string;
+            /**
+             * Default Scale
+             * @description The analysis's default ε: the median birth of each window's most persistent loop (2 if none has a loop)
+             */
+            default_scale: number;
+            /**
+             * Exploratory
+             * @description True when ε is neither the default nor 2, the two scales the study tests
+             */
+            exploratory: boolean;
+            /**
+             * Scale
+             * @description The filtration scale ε the results are computed at
+             */
+            scale: number;
+            /**
+             * Windows
+             * @description Every stored window, in order
+             */
+            windows: components["schemas"]["WindowSignalOut"][];
+        };
+        /**
          * TransitionOut
          * @description One window's landscape distance from the window before, and whether it is flagged.
          * @example {
@@ -923,6 +997,62 @@ export interface components {
              * @description Pass as cursor for the next page; null on the last
              */
             next_cursor: string | null;
+        };
+        /**
+         * WindowSignalOut
+         * @description One window's results at the analysis's scale ε (ADR 07 D11).
+         */
+        WindowSignalOut: {
+            /**
+             * Complexity
+             * @description Topological complexity, 0 to 100: the D6 score of the L1 norm at ε
+             */
+            complexity: number | null;
+            /**
+             * Complexity Reason
+             * @description Why there is no complexity score
+             */
+            complexity_reason: string | null;
+            /**
+             * Flagged
+             * @description A regime transition at ε (D7)
+             */
+            flagged: boolean;
+            /**
+             * L1
+             * @description L1 norm of the landscape at ε; null if skipped
+             */
+            l1: number | null;
+            /**
+             * Landscape Distance
+             * @description Distance at ε from the window before; null without an analysed window before
+             */
+            landscape_distance: number | null;
+            /**
+             * Shift
+             * @description Regime-shift score, 0 to 100: the distance z-scored against the trailing year
+             */
+            shift: number | null;
+            /**
+             * Shift Reason
+             * @description Why there is no regime-shift score
+             */
+            shift_reason: string | null;
+            /**
+             * Threshold
+             * @description Flag threshold; null until 52 earlier distances
+             */
+            threshold: number | null;
+            /**
+             * Window End
+             * Format: date
+             */
+            window_end: string;
+            /**
+             * Window Id
+             * Format: uuid
+             */
+            window_id: string;
         };
     };
     responses: never;
@@ -1199,6 +1329,60 @@ export interface operations {
                 };
             };
             /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    signal_api_risk_tda_analyses__analysis_id__signal_get: {
+        parameters: {
+            query?: {
+                /** @description Filtration scale ε; the default if absent */
+                scale?: number | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                analysis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1564,7 +1748,10 @@ export interface operations {
     };
     landscape_api_risk_tda_analyses__analysis_id__windows__window_id__landscape_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Cut the diagram at this ε; stored if absent */
+                scale?: number | null;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -1612,7 +1799,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;

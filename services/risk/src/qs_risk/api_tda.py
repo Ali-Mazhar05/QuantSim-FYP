@@ -4,16 +4,20 @@ Analysts, quants and admins (``run_tda``):  POST /analyses
 Signed-in users (any role):  GET /analyses, /analyses/{id}, /analyses/{id}/windows,
     /analyses/{id}/windows/{window_id}/{distance,diagram,betti,landscape},
     /analyses/{id}/windows/{window_id}/complex?scale=<epsilon in [0, 2]>,
-    /analyses/{id}/scores, /analyses/{id}/transitions
+    /analyses/{id}/scores, /analyses/{id}/transitions,
+    /analyses/{id}/signal?scale=<epsilon in [0, 2], optional>
 
 A POST queues the ``tda.analysis`` job and answers 202 with the analysis id and the job id; the
 worker does the work. The ``Idempotency-Key`` header is required: the same key from the same user
 returns the first answer, so a retried submit never starts a second analysis.
 
-The reads return stored rows only, except ``complex``, which computes the complex at the asked
-scale from the window's stored distance matrix (C-FR-23). An unknown analysis or window is a 404
-(``urn:quantsim:problem:not-found``); an artifact of a skipped window is a 409
-(``urn:quantsim:problem:analysis-not-ready``). The lists are paged by an opaque ``cursor``.
+The reads return stored rows only, except three that compute at a scale ε: ``complex``, the
+complex from the window's stored distance matrix (C-FR-23); ``landscape?scale=``, the landscape
+of the stored diagram cut at ε; and ``signal``, every window's scores and flag at ε from the
+stored diagrams cut at ε, at the analysis's default ε when none is given (ADR 07 D11, C-FR-24).
+An unknown analysis or window is a 404 (``urn:quantsim:problem:not-found``); an artifact of a
+skipped window is a 409 (``urn:quantsim:problem:analysis-not-ready``). The lists are paged by
+an opaque ``cursor``.
 """
 
 import uuid
@@ -38,6 +42,7 @@ from qs_risk.reads import (
     get_diagram,
     get_distance,
     get_landscape,
+    get_signal,
     list_analyses,
     list_scores,
     list_transitions,
@@ -52,6 +57,7 @@ from qs_risk.schemas import (
     DistanceOut,
     LandscapeOut,
     ScoreOut,
+    SignalOut,
     TransitionOut,
     WindowPage,
 )
@@ -257,11 +263,19 @@ def build_tda_routers(
     ) -> BettiOut:
         return await get_betti(session, analysis_id, window_id)
 
-    @router.get("/analyses/{analysis_id}/windows/{window_id}/landscape", responses=artifact_errors)
+    @router.get("/analyses/{analysis_id}/windows/{window_id}/landscape", responses=complex_errors)
     async def landscape(
-        analysis_id: uuid.UUID, window_id: uuid.UUID, _: Reader, session: Session
+        analysis_id: uuid.UUID,
+        window_id: uuid.UUID,
+        _: Reader,
+        session: Session,
+        scale: Annotated[
+            float | None,
+            Query(ge=0.0, le=SCALE_MAX, description="Cut the diagram at this ε; stored if absent"),
+        ] = None,
     ) -> LandscapeOut:
-        return await get_landscape(session, analysis_id, window_id)
+        """The stored landscape, or the landscape of the diagram cut at ``scale`` (D11)."""
+        return await get_landscape(session, analysis_id, window_id, scale)
 
     @router.get("/analyses/{analysis_id}/windows/{window_id}/complex", responses=complex_errors)
     async def complex_at_scale(
@@ -278,6 +292,20 @@ def build_tda_routers(
     @router.get("/analyses/{analysis_id}/scores", responses=read_errors)
     async def scores(analysis_id: uuid.UUID, _: Reader, session: Session) -> list[ScoreOut]:
         return await list_scores(session, analysis_id)
+
+    @router.get("/analyses/{analysis_id}/signal", responses={**read_errors, 422: {}})
+    async def signal(
+        analysis_id: uuid.UUID,
+        _: Reader,
+        session: Session,
+        scale: Annotated[
+            float | None,
+            Query(ge=0.0, le=SCALE_MAX, description="Filtration scale ε; the default if absent"),
+        ] = None,
+    ) -> SignalOut:
+        """Every window's complexity, transition and regime-shift score at ``scale``, from the
+        stored H1 diagrams cut at ε (ADR 07 D11, C-FR-24)."""
+        return await get_signal(session, analysis_id, scale)
 
     @router.get("/analyses/{analysis_id}/transitions", responses=read_errors)
     async def transitions(

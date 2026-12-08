@@ -8,6 +8,8 @@ import {
   getAnalysis,
   getArtifact,
   getComplex,
+  getLandscapeAt,
+  getSignal,
   getScores,
   getTransitions,
   isFinished,
@@ -114,6 +116,37 @@ export function useComplex(id: string | undefined, windowId: string | undefined,
   const query = useQuery({
     queryKey: riskKeys.complex(id ?? '', windowId ?? '', scale),
     queryFn: ({ signal }) => getComplex(id as string, windowId as string, scale, { signal }),
+    enabled: signedIn && Boolean(id) && Boolean(windowId) && enabled,
+    staleTime: Infinity,
+    placeholderData: (previous) => (previous?.window_id === windowId ? previous : undefined),
+  })
+  return view(query)
+}
+
+/**
+ * Every window's scores and flag at ε (the analysis's default when `scale` is null). Read again
+ * every 5 seconds while the analysis runs, as new windows are stored; once it has ended, a scale's
+ * results never change. The last answer stays shown while another scale is read.
+ */
+export function useSignal(id: string | undefined, scale: number | null, running: boolean, enabled = true) {
+  const signedIn = useDemoStore((s) => s.authenticated)
+  const query = useQuery({
+    queryKey: riskKeys.signal(id ?? '', scale),
+    queryFn: ({ signal }) => getSignal(id as string, scale, { signal }),
+    enabled: signedIn && Boolean(id) && enabled,
+    staleTime: running ? 0 : Infinity,
+    refetchInterval: running ? RUNNING_REFRESH_MS : false,
+    placeholderData: (previous) => (previous?.analysis_id === id ? previous : undefined),
+  })
+  return view(query)
+}
+
+/** One window's landscape of its diagram cut at ε. It never changes, so it is read once. */
+export function useLandscapeAt(id: string | undefined, windowId: string | undefined, scale: number, enabled = true) {
+  const signedIn = useDemoStore((s) => s.authenticated)
+  const query = useQuery({
+    queryKey: riskKeys.landscapeAt(id ?? '', windowId ?? '', scale),
+    queryFn: ({ signal }) => getLandscapeAt(id as string, windowId as string, scale, { signal }),
     enabled: signedIn && Boolean(id) && Boolean(windowId) && enabled,
     staleTime: Infinity,
     placeholderData: (previous) => (previous?.window_id === windowId ? previous : undefined),

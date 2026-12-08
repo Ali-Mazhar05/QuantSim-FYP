@@ -3,8 +3,9 @@
 // at window 60 and step 5 (every DEV deploy's risk live check leaves one), or starts one over
 // the last 18 months and waits up to 120 s; it never waits for a 40-name run. Then it opens the
 // page, selects that analysis, steps through the seven stages checking each chart has drawn
-// what the API stored for the chosen window, checks the complex drawn at the default ε and at a
-// moved ε is the one the API computes, and checks the score shown is the API's.
+// what the API stored or computed for the chosen window, checks the complex drawn at the analysis
+// default ε and at a moved ε is the one the API computes, checks the regime-shift score shown is
+// the API's at the default ε (C-FR-24), and checks the Risk Analysis page's TDA card shows it.
 //
 // The viewer rules are proved by the page's unit tests (src/pages/tda/TdaAnalysis.test.tsx).
 
@@ -34,10 +35,18 @@ interface TdaWindow {
   skipped_reason: string | null
 }
 
-interface Score {
+interface WindowSignal {
   window_id: string
-  score: number | null
-  reason: string | null
+  window_end: string
+  flagged: boolean
+  shift: number | null
+  shift_reason: string | null
+}
+
+interface Signal {
+  scale: number
+  default_scale: number
+  windows: WindowSignal[]
 }
 
 interface Complex {
@@ -49,17 +58,6 @@ interface Complex {
 }
 
 type Headers = Record<string, string>
-
-/** The page's default ε: the birth of the most persistent loop, else the median finite H0 death. */
-function defaultScale(diagram: { h0: number[][]; h1: number[][] }): number {
-  if (diagram.h1.length > 0) {
-    return diagram.h1.reduce((best, pair) => (pair[1] - pair[0] > best[1] - best[0] ? pair : best))[0]
-  }
-  const deaths = diagram.h0.map((pair) => pair[1]).sort((a, b) => a - b)
-  if (deaths.length === 0) return 0
-  const mid = Math.floor(deaths.length / 2)
-  return deaths.length % 2 ? deaths[mid] : (deaths[mid - 1] + deaths[mid]) / 2
-}
 
 const count = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
 
@@ -162,7 +160,8 @@ export async function laneCTda(page: Page, request: APIRequestContext): Promise<
     return smallAnalysis(request, api, headers, await basket(request, api, headers))
   })
 
-  // What the API stored for the window the page opens on: the latest analysed one
+  // What the API holds for the window the page opens on (the latest analysed one), and every
+  // window's signal at the analysis default ε
   const base = `${api}/api/risk/tda/analyses/${analysisId}`
   const windows = (await getJson<{ items: TdaWindow[] }>(request, `${base}/windows?limit=1000`, headers)).items
   const chosen = [...windows].reverse().find((w) => w.skipped_reason === null)
@@ -171,11 +170,11 @@ export async function laneCTda(page: Page, request: APIRequestContext): Promise<
   const artifact = <T>(kind: string) => getJson<T>(request, `${base}/windows/${tw.id}/${kind}`, headers)
   const distance = await artifact<{ symbols: string[] }>('distance')
   const diagram = await artifact<{ h0: number[][]; h1: number[][] }>('diagram')
-  const landscape = await artifact<{ levels: number[][]; l1: number; l2: number }>('landscape')
-  const scores = await getJson<Score[]>(request, `${base}/scores`, headers)
-  const transitions = await getJson<{ flagged: boolean; window_end: string }[]>(request, `${base}/transitions`, headers)
-  const score = scores.find((s) => s.window_id === tw.id)
-  expect(score, `a score row for window ${tw.seq}`).toBeDefined()
+  const signal = await getJson<Signal>(request, `${base}/signal`, headers)
+  const epsilon = signal.default_scale
+  const landscape = await artifact<{ levels: number[][]; l1: number; l2: number }>(`landscape?scale=${epsilon}`)
+  const own = signal.windows.find((w) => w.window_id === tw.id)
+  expect(own, `a signal row for window ${tw.seq}`).toBeDefined()
   const n = distance.symbols.length
 
   await test.step('open the page and select the analysis', async () => {
@@ -206,8 +205,8 @@ export async function laneCTda(page: Page, request: APIRequestContext): Promise<
     await expect(drawn(panel, 'circle')).toHaveCount(n)
     const slider = panel.getByRole('slider')
     await expect(slider).toBeVisible()
-    // The page starts at the window's default ε (C-FR-23), then at a scale the user picks
-    for (const scale of [defaultScale(diagram), 1.5]) {
+    // The page starts at the analysis default ε (C-FR-24), then at a scale the user picks
+    for (const scale of [epsilon, 1.5]) {
       if (scale === 1.5) await slider.fill('1.5')
       const complex = await getJson<Complex>(request, `${base}/windows/${tw.id}/complex?scale=${scale}`, headers)
       await expect(panel.getByTestId('complex-summary')).toHaveText(summary(complex))
@@ -215,7 +214,7 @@ export async function laneCTda(page: Page, request: APIRequestContext): Promise<
       if (complex.loops.length > 0) await expect(panel.getByTestId('loop-list').getByRole('listitem')).toHaveCount(complex.loops.length)
       else await expect(panel.getByTestId('no-loop')).toBeVisible()
     }
-    await panel.getByRole('button', { name: "Use this window's default" }).click()
+    await panel.getByRole('button', { name: 'Use the analysis default' }).click()
   })
 
   await test.step('5: the persistence diagram, a point per stored pair', async () => {
@@ -228,26 +227,36 @@ export async function laneCTda(page: Page, request: APIRequestContext): Promise<
     )
   })
 
-  await test.step('6: the persistence landscape, a curve per level and the stored norms', async () => {
+  await test.step('6: the persistence landscape at ε, a curve per level and the API\'s norms', async () => {
     await next(page, 'Generate Persistence Landscape')
     const panel = stagePanel(main, 'Persistence Landscape')
-    await expect.poll(() => drawn(panel, 'path').count()).toBeGreaterThanOrEqual(landscape.levels.length)
-    const norm = (v: number) => String(Number(v.toPrecision(4)))
-    await expect(panel.getByTestId('landscape-norms')).toHaveText(`L1 ${norm(landscape.l1)} · L2 ${norm(landscape.l2)}`)
+    if (landscape.l1 === 0) {
+      await expect(panel.getByTestId('landscape-empty')).toBeVisible()
+    } else {
+      await expect.poll(() => drawn(panel, 'path').count()).toBeGreaterThanOrEqual(landscape.levels.length)
+      const norm = (v: number) => String(Number(v.toPrecision(4)))
+      await expect(panel.getByTestId('landscape-norms')).toHaveText(`L1 ${norm(landscape.l1)} · L2 ${norm(landscape.l2)}`)
+    }
   })
 
-  await test.step('7: the topology signal shows the API\'s score for the window', async () => {
+  const row = own as WindowSignal
+  await test.step('7: the topology signal shows the API\'s regime-shift score at ε for the window', async () => {
     await next(page, 'View Topology Signal')
     const panel = stagePanel(main, 'Topology Signal')
-    const stored = score as Score
-    if (stored.score !== null) {
-      await expect(panel.getByTestId('score')).toHaveText(`${stored.score.toFixed(1)} / 100`)
+    if (row.shift !== null) {
+      await expect(panel.getByTestId('score')).toHaveText(`${row.shift.toFixed(1)} / 100`)
     } else {
-      await expect(panel.getByTestId('score-reason')).toContainText(stored.reason ?? '')
+      await expect(panel.getByTestId('score-reason')).toContainText(row.shift_reason ?? '')
     }
-    const flagged = transitions.filter((t) => t.flagged).at(-1)
-    if (flagged) await expect(panel.getByText(`Topology shift ${flagged.window_end}`)).toBeVisible()
+    const flagged = signal.windows.filter((w) => w.flagged && w.window_end <= row.window_end).at(-1)
+    if (flagged) await expect(panel.getByText(`Regime shift ${flagged.window_end}`)).toBeVisible()
     else await expect(panel.getByTestId('no-transition')).toBeVisible()
+  })
+
+  await test.step('the Risk Analysis page\'s TDA card shows that score', async () => {
+    await main.getByRole('button', { name: 'Back to Risk Analysis', exact: true }).click()
+    if (row.shift !== null) await expect(main.getByTestId('tda-score')).toHaveText(String(Math.round(row.shift)))
+    else await expect(main.getByTestId('tda-unscored')).toContainText(row.shift_reason ?? '')
   })
 
   await watch.settled()
