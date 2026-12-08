@@ -253,6 +253,7 @@ Path conventions:
 | C-FR-20 | Planted-fault report equals the stored expected report on TEST | Partial: the dataset, its tests and the comparison are merged (#254); the runs are Ali's | `contracts/fixtures/c22/QSFLT.json` (generated, seeded); `test_c22_dataset.py` (12 test functions, 19 cases: the faults sit where the market's rules plant them, and the market's gate catches each by its own rule); `services/risk/studies/c22/compare.py`. The rules themselves are proved locally by `services/market/tests/realdata/test_faults_in_real_data.py`, which CI skips because its vendor corpus is not committed. <needs: `contracts/fixtures/c22/expected-report.json` from Ali's DEV run> <needs: Ali's TEST run id, its date and the comparison's "0 differences"> |
 | C-FR-21 | Performance claims with p50, p95 and confidence intervals | Partial (#256): every claim measured; the host line is missing | `docs/report/performance.md` from `services/risk/studies/performance.py`: n = 30 per claim (10 for the full TDA run), p50, p95 and a 2,000-resample seeded bootstrap 95% interval, DEV build 153, 5 Dec 2026 (section 11); `test_performance_study.py` (7 tests). <needs: the lab PC's CPU, cores, RAM and OS, from Ali> |
 | C-FR-22 | Report evidence generated from the project | Partial: the ERDs, diagrams and tables are generated or built from the repository; the no-placeholder check still finds the gaps listed at the end | ERD tests of market, simulation, trading and risk (`services/*/tests/test_erd.py`, 2 each) pass on `develop` at `2913c4b`; `docs/report/iteration2-report.md` (design-evolution table from `docs/adr/`); `docs/diagrams/engine-sequence.md`, `docs/diagrams/job-states.md` |
+| C-FR-23 | One filtration scale ε across the complex, homology and landscape stages; the complex and the loops (H1) alive at ε, computed by the service | Implemented (<needs: PR number>): ε is kept across windows; the service computes the complex from the stored distance matrix (DL-054, ADR 06 amendment of 8 Dec) | `tests/tda/test_filtration.py` (14 test functions, 16 cases: the unit square, hexagon and two-square cases; the live loops equal the stored H1 pairs alive at ε, 200 Hypothesis cases; a loop is alive at its stored birth with its edge drawn; reordering the assets gives the same complex); `test_api_reads.py::test_the_complex_is_computed_from_the_stored_distance_matrix`, `::test_a_scale_outside_0_to_2_or_missing_is_422`, and the 404, 409 and role tests; `frontend/src/pages/tda/TdaAnalysis.test.tsx` (7 tests under "filtration scale ε": the default ε, a moved ε kept across windows, the homology and landscape markers, error and skipped window); live: the DEV gate and TEST spine step 4 (`frontend/e2e/dev-smoke/lane-c-tda.ts`) compare the complex drawn at the default ε and at 1.5 with the API's |
 
 ### 7.2 Non-functional requirements
 
@@ -278,7 +279,7 @@ Path conventions:
 
 | | Implemented | Partial | Pending | Total |
 |---|---|---|---|---|
-| C-FR | 18 | 4 | 0 | 22 |
+| C-FR | 19 | 4 | 0 | 23 |
 | C-NFR | 15 | 0 | 0 | 15 |
 
 Partial: C-FR-18, 19, 20, 21 and 22, each for the reason in its row.
