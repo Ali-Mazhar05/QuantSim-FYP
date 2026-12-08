@@ -13,10 +13,13 @@ export default function DateRange({
   from,
   to,
   onChange,
+  latest,
 }: {
   from: string
   to: string
   onChange: (range: { from: string; to: string }) => void
+  /** The last date that has data: the To picker stops there. */
+  latest?: string
 }) {
   const fromId = useId()
   const toId = useId()
@@ -50,6 +53,7 @@ export default function DateRange({
             className={FIELD}
             value={to}
             min={from || undefined}
+            max={latest}
             aria-invalid={inverted}
             aria-describedby={inverted ? messageId : undefined}
             onChange={(event) => onChange({ from, to: event.target.value })}

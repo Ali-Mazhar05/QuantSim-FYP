@@ -102,7 +102,7 @@ describe('Market Environments', () => {
 })
 
 describe('Create Market Environment', () => {
-  it('saves the prototype window and the selected real instruments, then makes it active', async () => {
+  it('saves the default window and the selected real instruments, then makes it active', async () => {
     let created: Record<string, unknown> | undefined
     const { calls } = fakeBackend({
       'GET /api/market/instruments': () => json(200, [AAPL, MSFT, SPY]),
@@ -124,6 +124,7 @@ describe('Create Market Environment', () => {
     expect(screen.getByText('AAPL — reference series')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'SPY' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /Continue to Simulation/ })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: /Continue to Simulation/ }))
 
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/simulation/configure'))
@@ -140,6 +141,29 @@ describe('Create Market Environment', () => {
     expect(useDemoStore.getState().flowStep).toBe('MARKET_SELECTED')
   })
 
+  it('ends the window at the latest session every selected instrument has, and lets the user change it', async () => {
+    let created: Record<string, unknown> | undefined
+    fakeBackend({
+      'GET /api/market/instruments': () => json(200, [AAPL, MSFT]),
+      'GET /api/market/instruments/id-aapl/candles': () => json(200, candles(30)),
+      'GET /api/market/instruments/id-aapl/quote': () => json(200, { as_of: '2026-12-07' }),
+      'GET /api/market/instruments/id-msft/quote': () => json(200, { as_of: '2026-12-04' }),
+      'GET /api/market/environments': () => json(200, []),
+      'POST /api/market/environments': (body) => {
+        created = body
+        return json(201, environment('new', 'US Technology Basket'))
+      },
+    })
+    useDemoStore.getState().startSession(account('Quant'))
+    renderApp('/market/environments/new')
+
+    await waitFor(() => expect(screen.getByLabelText('To')).toHaveValue('2026-12-04'))
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-06-01' } })
+    expect(screen.getByText(/Under a year of data/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Continue to Simulation/ }))
+    await waitFor(() => expect(created).toMatchObject({ start_date: '2026-06-01', end_date: '2026-12-04' }))
+  })
+
   it('stays on the page and says why when the API refuses the environment', async () => {
     fakeBackend({
       'GET /api/market/instruments': () => json(200, [AAPL]),
@@ -151,6 +175,7 @@ describe('Create Market Environment', () => {
     useDemoStore.getState().startSession(account('Quant'))
     renderApp('/market/environments/new')
     await screen.findByRole('button', { name: 'AAPL' })
+    await waitFor(() => expect(screen.getByRole('button', { name: /Continue to Simulation/ })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: /Continue to Simulation/ }))
     await waitFor(() =>
       expect(useNotifications.getState().toasts.map((t) => t.title)).toContain('Every instrument must exist and be active.'),
@@ -177,6 +202,21 @@ describe('the top bar and Replay', () => {
     await waitFor(() => expect(screen.getAllByText('Chosen Env').length).toBeGreaterThan(0))
     const request = calls.find((c) => c.path.endsWith('/candles'))
     expect(request).toBeDefined()
+  })
+
+  it('switches the replayed environment from its dropdown', async () => {
+    fakeBackend({
+      'GET /api/market/environments': () => json(200, [environment('e2', 'Newest Env'), environment('e1', 'Older Env')]),
+      'GET /api/market/instruments/id-aapl/candles': () => json(200, candles(10)),
+      'GET /api/market/replay-sessions': () => json(200, []),
+    })
+    useDemoStore.getState().startSession(account('Viewer'))
+    renderApp('/market/replay')
+
+    expect(await screen.findByText('Newest Env — Historical Replay')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('replay-environment'), { target: { value: 'e1' } })
+    expect(await screen.findByText('Older Env — Historical Replay')).toBeInTheDocument()
+    expect(useDemoStore.getState().activeEnvironmentId).toBe('e1')
   })
 
   it('falls back to the newest environment and says when there is none', async () => {
