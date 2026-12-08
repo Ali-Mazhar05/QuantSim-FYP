@@ -65,6 +65,15 @@ describe('Replay page on the mock backend', () => {
     expect(screen.getByTestId('replay-toggle')).toHaveTextContent('Play')
   })
 
+  it('switches the chart with the instrument picker and keeps the position', async () => {
+    server.use(http.get(`${MARKET}/replay-sessions`, () => HttpResponse.json([session({ position: 41, session_date: dayOf(41) })])))
+    renderPage()
+    const picker = await screen.findByTestId('replay-instrument')
+    await userEvent.selectOptions(picker, env.instrument_ids[1])
+    await waitFor(() => expect(screen.getByTestId('replay-instrument')).toHaveValue(env.instrument_ids[1]))
+    expect(screen.getByTestId('replay-position')).toHaveTextContent('Session 42 / 100')
+  })
+
   it('with no session starts one on Play: it activates the environment, creates the session and plays', async () => {
     const calls: string[] = []
     server.use(
