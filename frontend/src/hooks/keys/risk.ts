@@ -8,6 +8,7 @@ export const riskKeys = {
   analysis: (id: string) => [...riskKeys.analyses(), id] as const,
   windows: (id: string) => [...riskKeys.analysis(id), 'windows'] as const,
   artifact: (id: string, wid: string, kind: ArtifactKind) => [...riskKeys.analysis(id), 'artifact', wid, kind] as const,
+  complex: (id: string, wid: string, scale: number) => [...riskKeys.analysis(id), 'complex', wid, scale] as const,
   scores: (id: string) => [...riskKeys.analysis(id), 'scores'] as const,
   transitions: (id: string) => [...riskKeys.analysis(id), 'transitions'] as const,
 }

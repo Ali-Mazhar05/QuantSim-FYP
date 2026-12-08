@@ -18,8 +18,27 @@ import RiskBadge, { scoreToLevel } from '../../components/status/RiskBadge'
 import { useDemoStore } from '../../demo/demoState'
 import { useCan } from '../../demo/useCan'
 import { useRiskAnalysis } from '../../demo/useRiskAnalysis'
-import { useAnalyses, useAnalysis, useArtifact, useScores, useTransitions, useWindows } from '../../hooks/useTda'
-import { type Analysis, type Diagram, type TdaWindow, type Transition, isFinished } from '../../services/api/risk'
+import { useDebounced } from '../../hooks/useDebounced'
+import {
+  COMPLEX_DEBOUNCE_MS,
+  useAnalyses,
+  useAnalysis,
+  useArtifact,
+  useComplex,
+  useScores,
+  useTransitions,
+  useWindows,
+} from '../../hooks/useTda'
+import {
+  type Analysis,
+  type Complex,
+  type Diagram,
+  type Distance,
+  type Landscape,
+  type TdaWindow,
+  type Transition,
+  isFinished,
+} from '../../services/api/risk'
 import { RISK_MODULES } from '../../services/mock/riskModules'
 import BettiCurves from './BettiCurves'
 import TdaPipelineNav from './TdaPipelineNav'
@@ -63,7 +82,7 @@ function distanceColor(v: number) {
   return `rgb(${r},${g},${b})`
 }
 
-/** The stage 4 default: the birth of the most persistent H1 pair, else the median finite H0 death. */
+/** The default scale ε of a window: the birth of the most persistent H1 pair, else the median finite H0 death. */
 function defaultThreshold(diagram: Diagram): { value: number; rule: string } {
   if (diagram.h1.length > 0) {
     const [birth] = diagram.h1.reduce((best, pair) => (pair[1] - pair[0] > best[1] - best[0] ? pair : best))
@@ -105,6 +124,110 @@ function Skipped({ reason }: { reason: string }) {
   return <p className="text-sm text-[var(--color-text-secondary)]">Nothing is stored for this stage: the window was skipped ({reason}).</p>
 }
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * The filtration scale ε, shared by the complex, homology and landscape stages. It starts at the
+ * window's default and, once moved, stays where it was set when the window changes.
+ */
+function ScaleSlider({
+  id,
+  value,
+  base,
+  kept,
+  onChange,
+  onReset,
+}: {
+  id: string
+  value: number
+  base: { value: number; rule: string }
+  kept: boolean
+  onChange: (value: number) => void
+  onReset: () => void
+}) {
+  return (
+    <div className="flex flex-col gap-1" data-testid="scale-slider">
+      <label htmlFor={id} className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+        Filtration scale ε <span className="mono" data-testid="threshold-value">{value.toFixed(2)}</span>
+      </label>
+      <input
+        id={id}
+        type="range"
+        min={0}
+        max={2}
+        step={0.01}
+        value={value}
+        onChange={(event) => onChange(event.target.valueAsNumber)}
+        className="w-full max-w-md accent-[var(--color-accent)]"
+      />
+      <p className="text-xs text-[var(--color-text-muted)]" data-testid="threshold-default">
+        {kept ? `Set by you, and kept across windows. This window's default is ` : 'Starts at '}
+        {base.value.toFixed(3)}: {base.rule}.
+      </p>
+      {kept && (
+        <div>
+          <Button variant="secondary" onClick={onReset}>
+            Use this window's default
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The complex the service computed at ε: the network, its counts and every loop alive there. */
+function ComplexView({ complex, distance }: { complex: Complex; distance: Distance }) {
+  const n = complex.symbols.length
+  const name = (i: number) => complex.symbols[i] ?? `#${i}`
+  return (
+    <>
+      <div className="flex justify-center">
+        <NetworkGraph
+          assets={complex.symbols}
+          distanceMatrix={distance.distance}
+          threshold={complex.scale}
+          size={Math.max(320, 24 * n)}
+          edges={complex.edges}
+          triangles={complex.triangles}
+          loops={complex.loops.map((loop) => loop.cycle).filter((cycle) => cycle.length > 0)}
+        />
+      </div>
+      <p className="mt-2 text-center text-xs text-[var(--color-text-muted)]" data-testid="complex-summary">
+        At ε = {complex.scale.toFixed(3)}: {count(complex.edges.length, 'edge', 'edges')},{' '}
+        {count(complex.triangles.length, 'filled triangle', 'filled triangles')},{' '}
+        {count(complex.components, 'component', 'components')} (β0) and {count(complex.loops.length, 'loop', 'loops')} (β1).
+      </p>
+      {complex.loops.length > 0 ? (
+        <ol className="mt-2 flex flex-col gap-1 text-sm text-[var(--color-text-secondary)]" data-testid="loop-list">
+          {complex.loops.map((loop, i) => (
+            <li key={`${loop.birth}-${loop.death}-${i}`} className="mono">
+              <span className="text-[var(--color-risk-high)]">Loop {i + 1}</span>:{' '}
+              {loop.cycle.length > 0 ? [...loop.cycle, loop.cycle[0]].map(name).join(' → ') : 'no cycle traced'} · born at{' '}
+              {loop.birth.toFixed(3)}, filled in at {loop.death.toFixed(3)}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-2 text-center text-sm text-[var(--color-text-secondary)]" data-testid="no-loop">
+          No loop is alive at this scale.
+        </p>
+      )}
+      <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+        Computed by the risk service from the stored distance matrix. Each loop (H1) is traced through the edge whose
+        entry created it; it lives until a triangle fills it in.
+      </p>
+    </>
+  )
+}
+
+/** λ1 to λ5 as stored, read at the grid point nearest ε (a lookup, not a calculation). */
+function landscapeAt(landscape: Landscape, epsilon: number) {
+  const { grid } = landscape
+  let at = 0
+  for (let i = 1; i < grid.length; i += 1) if (Math.abs(grid[i] - epsilon) < Math.abs(grid[at] - epsilon)) at = i
+  return { point: grid[at] ?? 0, values: landscape.levels.map((level) => level[at] ?? 0) }
+}
+
 export default function TdaAnalysis() {
   const navigate = useNavigate()
   const startRiskModule = useDemoStore((s) => s.startRiskModule)
@@ -118,7 +241,8 @@ export default function TdaAnalysis() {
   const [unlocked, setUnlocked] = useState(complete ? STAGES.length - 1 : 0)
   const [chosenAnalysis, setChosenAnalysis] = useState<string | null>(null)
   const [chosenWindow, setChosenWindow] = useState<string | null>(null)
-  const [threshold, setThreshold] = useState<{ windowId: string; value: number } | null>(null)
+  // null until the user moves the slider: each window then starts at its own default
+  const [epsilon, setEpsilon] = useState<number | null>(null)
   const [formOpen, setFormOpen] = useState(false)
 
   const analyses = useAnalyses()
@@ -140,6 +264,43 @@ export default function TdaAnalysis() {
   // The Betti curves are drawn only on the homology stage, so they are read when it opens.
   const betti = useArtifact(analysisId, tw?.id, 'betti', analysed && active === 4)
 
+  const base = diagram.data && diagram.data.window_id === tw?.id ? defaultThreshold(diagram.data) : null
+  const scale = epsilon ?? base?.value ?? null
+  // The markers follow the slider at once; the complex is read once the slider settles. A
+  // window's default needs no wait, so only the user's ε is debounced.
+  const settledEpsilon = useDebounced(epsilon, COMPLEX_DEBOUNCE_MS)
+  const complexScale = settledEpsilon ?? base?.value ?? null
+  // The complex is drawn on the complex and homology stages, so it is read while one is open.
+  const complex = useComplex(
+    analysisId,
+    tw?.id,
+    complexScale ?? 0,
+    analysed && complexScale !== null && (active === 3 || active === 4),
+  )
+  const slider = base && scale !== null && (
+    <ScaleSlider
+      id={sliderId}
+      value={scale}
+      base={base}
+      kept={epsilon !== null}
+      onChange={setEpsilon}
+      onReset={() => setEpsilon(null)}
+    />
+  )
+  const complexBody = tw?.skipped_reason ? (
+    <Skipped reason={tw.skipped_reason} />
+  ) : distance.error ? (
+    <Failure error={distance.error} onRetry={distance.retry} />
+  ) : diagram.error ? (
+    <Failure error={diagram.error} onRetry={diagram.retry} />
+  ) : complex.error ? (
+    <Failure error={complex.error} onRetry={complex.retry} />
+  ) : !distance.data || !complex.data ? (
+    <Loading what="the complex" />
+  ) : (
+    <ComplexView complex={complex.data} distance={distance.data} />
+  )
+
   const score = tw ? (scoresRead.data?.find((s) => s.window_id === tw.id) ?? null) : null
   const flagged = (transitionsRead.data ?? []).filter((t) => t.flagged)
   const latestFlag: Transition | undefined = flagged.at(-1)
@@ -156,7 +317,7 @@ export default function TdaAnalysis() {
   const pickAnalysis = (id: string) => {
     setChosenAnalysis(id)
     setChosenWindow(null)
-    setThreshold(null)
+    setEpsilon(null)
   }
 
   const started = (id: string) => {
@@ -363,63 +524,18 @@ export default function TdaAnalysis() {
                     {active === 3 && (
                       <Panel
                         title="Vietoris–Rips Complex"
-                        subtitle="Assets connected when their distance falls below a threshold"
+                        subtitle="Assets connected when their distance is at most the scale ε"
                         action={
                           <ExplainThis>
-                            QuantSim connects assets whose topological distance is below a threshold, forming a network. As
-                            the threshold grows, more connections appear — dense, tightly-connected networks indicate a
-                            market that is moving as one, reducing diversification.
+                            QuantSim connects assets whose topological distance is at most the scale ε, forming a network;
+                            three assets all within ε of each other fill a triangle. As ε grows, more connections appear —
+                            dense, tightly-connected networks indicate a market that is moving as one, reducing
+                            diversification. A loop (H1) is a ring of assets not yet filled in by triangles.
                           </ExplainThis>
                         }
                       >
-                        {tw.skipped_reason ? (
-                          <Skipped reason={tw.skipped_reason} />
-                        ) : distance.error ? (
-                          <Failure error={distance.error} onRetry={distance.retry} />
-                        ) : diagram.error ? (
-                          <Failure error={diagram.error} onRetry={diagram.retry} />
-                        ) : !distance.data || !diagram.data ? (
-                          <Loading what="the complex" />
-                        ) : (
-                          (() => {
-                            const base = defaultThreshold(diagram.data)
-                            const value = threshold?.windowId === tw.id ? threshold.value : base.value
-                            const n = distance.data.symbols.length
-                            return (
-                              <>
-                                <div className="flex justify-center">
-                                  <NetworkGraph
-                                    assets={distance.data.symbols}
-                                    distanceMatrix={distance.data.distance}
-                                    threshold={value}
-                                    size={Math.max(320, 24 * n)}
-                                  />
-                                </div>
-                                <div className="mt-4 flex flex-col gap-1">
-                                  <label
-                                    htmlFor={sliderId}
-                                    className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]"
-                                  >
-                                    Threshold <span className="mono" data-testid="threshold-value">{value.toFixed(2)}</span>
-                                  </label>
-                                  <input
-                                    id={sliderId}
-                                    type="range"
-                                    min={0}
-                                    max={2}
-                                    step={0.01}
-                                    value={value}
-                                    onChange={(event) => setThreshold({ windowId: tw.id, value: event.target.valueAsNumber })}
-                                    className="w-full max-w-md accent-[var(--color-accent)]"
-                                  />
-                                  <p className="text-xs text-[var(--color-text-muted)]" data-testid="threshold-default">
-                                    Starts at {base.value.toFixed(3)}: {base.rule}.
-                                  </p>
-                                </div>
-                              </>
-                            )
-                          })()
-                        )}
+                        {!tw.skipped_reason && slider && <div className="mb-4">{slider}</div>}
+                        {complexBody}
                         <div className="mt-5">
                           <Button icon={ArrowRight} onClick={next}>
                             Compute Persistent Homology
@@ -440,6 +556,7 @@ export default function TdaAnalysis() {
                           </ExplainThis>
                         }
                       >
+                        {!tw.skipped_reason && slider && <div className="mb-4">{slider}</div>}
                         {tw.skipped_reason ? (
                           <Skipped reason={tw.skipped_reason} />
                         ) : diagram.error ? (
@@ -447,20 +564,32 @@ export default function TdaAnalysis() {
                         ) : !diagram.data ? (
                           <Loading what="the persistence diagram" />
                         ) : (
-                          <>
-                            <div className="flex justify-center">
-                              <PersistenceDiagram
-                                points={[
-                                  ...diagram.data.h0.map(([birth, death]) => ({ birth, death, dim: 0 as const })),
-                                  ...diagram.data.h1.map(([birth, death]) => ({ birth, death, dim: 1 as const })),
-                                ]}
-                              />
+                          <div className="grid gap-6 lg:grid-cols-2">
+                            <div data-testid="homology-complex">
+                              <h4 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+                                Loops alive at ε
+                              </h4>
+                              {complexBody}
                             </div>
-                            <p className="mt-2 text-center text-xs text-[var(--color-text-muted)]" data-testid="diagram-counts">
-                              {diagram.data.h0.length} components (H0) and {diagram.data.h1.length} loops (H1), plus{' '}
-                              {diagram.data.h0_essential} component that never dies
-                            </p>
-                          </>
+                            <div>
+                              <div className="flex justify-center">
+                                <PersistenceDiagram
+                                  points={[
+                                    ...diagram.data.h0.map(([birth, death]) => ({ birth, death, dim: 0 as const })),
+                                    ...diagram.data.h1.map(([birth, death]) => ({ birth, death, dim: 1 as const })),
+                                  ]}
+                                  epsilon={scale ?? undefined}
+                                />
+                              </div>
+                              <p className="mt-2 text-center text-xs text-[var(--color-text-muted)]" data-testid="diagram-counts">
+                                {diagram.data.h0.length} components (H0) and {diagram.data.h1.length} loops (H1), plus{' '}
+                                {diagram.data.h0_essential} component that never dies
+                              </p>
+                              <p className="mt-1 text-center text-xs text-[var(--color-text-muted)]">
+                                Shaded: the features alive at ε, born at or before it and dying after it.
+                              </p>
+                            </div>
+                          </div>
                         )}
                         {!tw.skipped_reason && (
                           <div className="mt-5" data-testid="betti-section">
@@ -477,7 +606,12 @@ export default function TdaAnalysis() {
                               </p>
                             ) : (
                               <>
-                                <BettiCurves grid={betti.data.grid} beta0={betti.data.beta0} beta1={betti.data.beta1} />
+                                <BettiCurves
+                                  grid={betti.data.grid}
+                                  beta0={betti.data.beta0}
+                                  beta1={betti.data.beta1}
+                                  epsilon={scale ?? undefined}
+                                />
                                 <p className="mt-2 text-xs text-[var(--color-text-muted)]">
                                   As stored: the number of components (β0) and loops (β1) alive at each of the{' '}
                                   {betti.data.grid.length} filtration values.
@@ -506,6 +640,7 @@ export default function TdaAnalysis() {
                           </ExplainThis>
                         }
                       >
+                        {!tw.skipped_reason && slider && <div className="mb-4">{slider}</div>}
                         {tw.skipped_reason ? (
                           <Skipped reason={tw.skipped_reason} />
                         ) : landscape.error ? (
@@ -515,10 +650,17 @@ export default function TdaAnalysis() {
                         ) : (
                           (() => {
                             const peak = Math.max(0, ...landscape.data.levels.flat())
-                            const scale = peak > 0 ? peak : 1
+                            const divisor = peak > 0 ? peak : 1
+                            const { grid } = landscape.data
+                            const lo = grid[0] ?? 0
+                            const span = (grid.at(-1) ?? 1) - lo || 1
+                            const at = scale === null ? null : landscapeAt(landscape.data, scale)
                             return (
                               <>
-                                <PersistenceLandscape curves={landscape.data.levels.map((level) => level.map((v) => v / scale))} />
+                                <PersistenceLandscape
+                                  curves={landscape.data.levels.map((level) => level.map((v) => v / divisor))}
+                                  marker={scale === null ? undefined : { at: (scale - lo) / span, label: `ε = ${scale.toFixed(2)}` }}
+                                />
                                 <p className="mt-2 text-xs text-[var(--color-text-muted)]">
                                   Scaled for display: every level divided by this window's maximum ({norm(peak)}). λ5 reuses
                                   λ1's colour.
@@ -526,6 +668,18 @@ export default function TdaAnalysis() {
                                 <p className="mono mt-1 text-sm text-[var(--color-text-secondary)]" data-testid="landscape-norms">
                                   L1 {norm(landscape.data.l1)} · L2 {norm(landscape.data.l2)}
                                 </p>
+                                {at && (
+                                  <p className="mono mt-1 text-sm text-[var(--color-text-secondary)]" data-testid="landscape-at-epsilon">
+                                    At ε ≈ {at.point.toFixed(3)}:{' '}
+                                    {at.values.map((v, k) => `λ${k + 1} ${norm(v)}`).join(' · ')}
+                                  </p>
+                                )}
+                                {at && (
+                                  <p className="text-xs text-[var(--color-text-muted)]">
+                                    The stored levels at the grid point nearest ε, unscaled. λk(ε) is the k-th largest
+                                    height of a loop's tent at ε: zero where no loop is alive.
+                                  </p>
+                                )}
                               </>
                             )
                           })()

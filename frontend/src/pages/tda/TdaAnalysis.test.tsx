@@ -1,11 +1,13 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useDemoStore } from '../../demo/demoState'
 import QueryProvider from '../../hooks/QueryProvider'
+import { COMPLEX_DEBOUNCE_MS } from '../../hooks/useTda'
 import { clearSession } from '../../services/api/client'
+import type { Complex } from '../../services/api/risk'
 import { account } from '../../test/fakeBackend'
 import { MARKET, RISK, problem } from '../../test/mocks/handlers'
 import { ANALYSIS_ID, SYMBOLS, WINDOW_IDS, analysis, windows } from '../../test/mocks/handlers/risk'
@@ -36,6 +38,36 @@ const storedBetti = http.get(BETTI, ({ params }) => {
   return HttpResponse.json({ window_id: wid, grid: GRID, ...row })
 })
 
+const COMPLEX = `${ONE}/windows/:wid/complex`
+
+// The complex at a scale ε (C-FR-23). The shared mock backend has no complex route either, so this
+// file serves the complexes the tests ask for, computed once by qs_risk.domain.tda.filtration
+// complex_at from the shared fixture's distance matrices: each analysed window at its default ε (the
+// birth of its most persistent loop), and windows 3 and 5 at 1.3. The fixture rounds to 6 decimals,
+// which single precision can round up; stored rows hold single-precision values exactly, so these
+// were computed at each birth as single precision holds it. Any other scale is a 404, so a test
+// fails if the page reads a scale it should not.
+const COMPLEXES: Record<string, Omit<Complex, 'window_id' | 'symbols'>> = {
+  [`${WINDOW_IDS[1]}@1.305598`]: {"scale": 1.305598, "edges": [[0, 4], [0, 5], [0, 6], [1, 2], [1, 7], [2, 6], [2, 7], [3, 4], [3, 5], [4, 5], [4, 6], [5, 6], [5, 7]], "triangles": [[0, 4, 5], [0, 4, 6], [0, 5, 6], [1, 2, 7], [3, 4, 5], [4, 5, 6]], "components": 1, "loops": [{"birth": 1.305598, "death": 1.320742, "cycle": [6, 2, 7, 5]}]},
+  [`${WINDOW_IDS[2]}@1.250082`]: {"scale": 1.250082, "edges": [[0, 1], [0, 4], [1, 3], [1, 4], [1, 7], [2, 3], [2, 6], [2, 7], [3, 5], [3, 6], [4, 7], [5, 6], [5, 7], [6, 7]], "triangles": [[0, 1, 4], [1, 4, 7], [2, 3, 6], [2, 6, 7], [3, 5, 6], [5, 6, 7]], "components": 1, "loops": [{"birth": 1.250082, "death": 1.256446, "cycle": [3, 1, 7, 2]}]},
+  [`${WINDOW_IDS[3]}@1.322626`]: {"scale": 1.322626, "edges": [[0, 2], [0, 4], [0, 6], [1, 3], [1, 4], [1, 6], [2, 4], [2, 5], [2, 7], [3, 4], [3, 6], [4, 5], [4, 6], [6, 7]], "triangles": [[0, 2, 4], [0, 4, 6], [1, 3, 4], [1, 3, 6], [1, 4, 6], [2, 4, 5], [3, 4, 6]], "components": 1, "loops": [{"birth": 1.322626, "death": 1.3457, "cycle": [7, 2, 0, 6]}]},
+  [`${WINDOW_IDS[4]}@0.654357`]: {"scale": 0.654357, "edges": [[1, 2], [1, 6], [2, 5], [2, 6], [2, 7], [3, 5], [3, 7], [6, 7]], "triangles": [[1, 2, 6], [2, 6, 7]], "components": 3, "loops": [{"birth": 0.654357, "death": 0.700286, "cycle": [5, 2, 7, 3]}]},
+  [`${WINDOW_IDS[5]}@1.116482`]: {"scale": 1.116482, "edges": [[1, 4], [3, 5], [3, 7], [4, 5], [4, 7]], "triangles": [], "components": 4, "loops": [{"birth": 1.116482, "death": 1.13792, "cycle": [7, 3, 5, 4]}]},
+  [`${WINDOW_IDS[5]}@1.3`]: {"scale": 1.3, "edges": [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [0, 7], [1, 2], [1, 3], [1, 4], [1, 5], [1, 7], [2, 3], [2, 4], [2, 5], [2, 7], [3, 4], [3, 5], [3, 6], [3, 7], [4, 5], [4, 7], [5, 6], [5, 7], [6, 7]], "triangles": [[0, 1, 2], [0, 1, 3], [0, 1, 4], [0, 1, 5], [0, 1, 7], [0, 2, 3], [0, 2, 4], [0, 2, 5], [0, 2, 7], [0, 3, 4], [0, 3, 5], [0, 3, 6], [0, 3, 7], [0, 4, 5], [0, 4, 7], [0, 5, 6], [0, 5, 7], [0, 6, 7], [1, 2, 3], [1, 2, 4], [1, 2, 5], [1, 2, 7], [1, 3, 4], [1, 3, 5], [1, 3, 7], [1, 4, 5], [1, 4, 7], [1, 5, 7], [2, 3, 4], [2, 3, 5], [2, 3, 7], [2, 4, 5], [2, 4, 7], [2, 5, 7], [3, 4, 5], [3, 4, 7], [3, 5, 6], [3, 5, 7], [3, 6, 7], [4, 5, 7], [5, 6, 7]], "components": 1, "loops": []},
+  [`${WINDOW_IDS[3]}@1.3`]: {"scale": 1.3, "edges": [[0, 2], [0, 6], [1, 3], [1, 4], [1, 6], [2, 4], [2, 5], [3, 4], [3, 6], [4, 5], [6, 7]], "triangles": [[1, 3, 4], [1, 3, 6], [2, 4, 5]], "components": 1, "loops": [{"birth": 1.288518, "death": 1.307399, "cycle": [6, 0, 2, 5, 4, 1]}]},
+}
+const complexRequests: string[] = []
+const storedComplex = http.get(COMPLEX, ({ params, request }) => {
+  const wid = params.wid as string
+  const key = `${wid}@${Number(new URL(request.url).searchParams.get('scale'))}`
+  complexRequests.push(key)
+  const found = COMPLEXES[key]
+  const symbols = windows.find((w) => w.id === wid)?.symbols ?? SYMBOLS
+  return found
+    ? HttpResponse.json({ window_id: wid, symbols, ...found })
+    : problem(404, `No complex in this test for ${key}.`, 'urn:quantsim:problem:not-found')
+})
+
 function renderPage(role: Role = 'Analyst') {
   useDemoStore.getState().startSession(account(role))
   return render(
@@ -52,7 +84,8 @@ function renderPage(role: Role = 'Analyst') {
 beforeEach(() => {
   clearSession()
   bettiRequests.length = 0
-  server.use(storedBetti)
+  complexRequests.length = 0
+  server.use(storedBetti, storedComplex)
 })
 afterEach(() => useDemoStore.getState().logout())
 
@@ -376,5 +409,115 @@ describe('TDA page Betti curves (stage 5)', () => {
     const section = await openHomology()
     expect(await within(section).findByTestId('forbidden')).toBeInTheDocument()
     expect(within(section).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+})
+
+describe('TDA page filtration scale ε (C-FR-23)', () => {
+  const W3 = WINDOW_IDS[3]
+  const W5 = WINDOW_IDS[5]
+
+  async function openAt(stage: number) {
+    renderPage()
+    await screen.findByTestId('basket')
+    await openStage(stage)
+  }
+
+  it('the complex stage draws the complex the service computed at the default ε, with its live loop', async () => {
+    await openAt(3)
+    expect(await screen.findByTestId('complex-summary')).toHaveTextContent(
+      'At ε = 1.116: 5 edges, 0 filled triangles, 4 components (β0) and 1 loop (β1).',
+    )
+    // cycle [7, 3, 5, 4], starting with the edge SPY–AMZN that created the loop
+    expect(screen.getByTestId('loop-list')).toHaveTextContent(
+      'Loop 1: SPY → AMZN → JPM → GOOGL → SPY · born at 1.116, filled in at 1.138',
+    )
+    expect(screen.getAllByTestId('complex-edge')).toHaveLength(5)
+    expect(screen.getAllByTestId('loop-edge')).toHaveLength(4)
+    expect(screen.queryAllByTestId('complex-triangle')).toHaveLength(0)
+    expect(complexRequests).toEqual([`${W5}@1.116482`])
+  })
+
+  it('before ε is moved, each window starts at its own default', async () => {
+    await openAt(3)
+    await screen.findByTestId('complex-summary')
+    await userEvent.selectOptions(screen.getByLabelText('Window'), W3)
+    await waitFor(() => expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.32'))
+    expect(screen.getByTestId('threshold-default')).toHaveTextContent('Starts at 1.323')
+    expect(await screen.findByText(/At ε = 1.323: 14 edges, 7 filled triangles/)).toBeInTheDocument()
+    expect(complexRequests).toContain(`${W3}@1.322626`)
+  })
+
+  it('a moved ε reads the complex at that scale and is kept when the window changes', async () => {
+    await openAt(3)
+    await screen.findByTestId('complex-summary')
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '1.3' } })
+    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.30')
+    expect(await screen.findByText(/At ε = 1.300: 25 edges, 41 filled triangles, 1 component \(β0\) and 0 loops/)).toBeInTheDocument()
+    expect(screen.getByTestId('no-loop')).toHaveTextContent('No loop is alive at this scale.')
+    expect(screen.getByTestId('threshold-default')).toHaveTextContent(
+      "Set by you, and kept across windows. This window's default is 1.116",
+    )
+
+    await userEvent.selectOptions(screen.getByLabelText('Window'), W3)
+    expect(await screen.findByText(/At ε = 1.300: 11 edges, 3 filled triangles/)).toBeInTheDocument()
+    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.30')
+    expect(screen.getByTestId('loop-list')).toHaveTextContent('XOM → AAPL → NVDA → JPM → GOOGL → MSFT → XOM')
+    expect(complexRequests).toEqual([`${W5}@1.116482`, `${W5}@1.3`, `${W3}@1.3`])
+
+    await userEvent.click(screen.getByRole('button', { name: "Use this window's default" }))
+    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.32')
+    expect(screen.getByTestId('threshold-default')).toHaveTextContent('Starts at 1.323')
+    expect(await screen.findByText(/At ε = 1.323: 14 edges/)).toBeInTheDocument()
+  })
+
+  it('the homology stage shows the loops alive at ε and marks ε on the diagram and the Betti curves', async () => {
+    await openAt(4)
+    const complex = await screen.findByTestId('homology-complex')
+    expect(await within(complex).findByTestId('loop-list')).toHaveTextContent('SPY → AMZN → JPM → GOOGL → SPY')
+    expect(screen.getByTestId('scale-slider')).toBeInTheDocument()
+    expect(screen.getByTestId('diagram-epsilon')).toBeInTheDocument()
+    // alive at 1.116482: the 3 components dying after it (H0) and the loop born at it (H1)
+    expect(document.querySelectorAll('[data-alive="true"]')).toHaveLength(4)
+    expect(await screen.findByTestId('betti-epsilon')).toBeInTheDocument()
+  })
+
+  it('the landscape stage marks ε and reads λ1 to λ5 at the grid point nearest it', async () => {
+    await openAt(5)
+    expect(await screen.findByTestId('landscape-marker')).toHaveTextContent('ε = 1.12')
+    // ε is the loop's birth, where its tent is still flat
+    expect(screen.getByTestId('landscape-at-epsilon')).toHaveTextContent('At ε ≈ 1.116: λ1 0 · λ2 0 · λ3 0 · λ4 0 · λ5 0')
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '1.13' } })
+    expect(screen.getByTestId('landscape-at-epsilon')).toHaveTextContent(
+      'At ε ≈ 1.126: λ1 0.00915 · λ2 0.00045 · λ3 0 · λ4 0 · λ5 0',
+    )
+    // the landscape stage draws no complex, so moving ε there reads none (once the slider settles)
+    await new Promise((resolve) => setTimeout(resolve, 2 * COMPLEX_DEBOUNCE_MS))
+    expect(complexRequests.filter((key) => key.endsWith('@1.13'))).toEqual([])
+  })
+
+  it('error: shows the message and draws the complex after a retry', async () => {
+    let calls = 0
+    server.use(
+      http.get(COMPLEX, ({ params }) => {
+        calls += 1
+        return calls === 1
+          ? problem(503, 'The risk service is unavailable.')
+          : HttpResponse.json({ window_id: params.wid, symbols: SYMBOLS, ...COMPLEXES[`${W5}@1.116482`] })
+      }),
+    )
+    await openAt(3)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByTestId('complex-summary')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('reads no complex for a skipped window', async () => {
+    renderPage()
+    await screen.findByTestId('basket')
+    await userEvent.selectOptions(screen.getByLabelText('Window'), WINDOW_IDS[0])
+    await openStage(4)
+    expect(screen.queryByTestId('scale-slider')).not.toBeInTheDocument()
+    expect(complexRequests).toEqual([])
   })
 })
