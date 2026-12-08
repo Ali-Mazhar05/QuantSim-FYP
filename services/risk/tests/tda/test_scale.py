@@ -126,6 +126,15 @@ def test_a_jump_in_the_landscape_gives_a_high_shift_score() -> None:
     assert got[10].shift.reason == INSUFFICIENT_HISTORY  # fewer than M = 51 earlier distances
 
 
+def test_each_window_reports_the_loops_born_by_the_scale_and_their_persistence() -> None:
+    diagrams: list[np.ndarray | None] = [h1((0.5, 0.7), (0.9, 1.4), (1.2, 1.3)), None]
+    got = at_scale(diagrams, [None, "fewer than 8 assets"], step=5, scale=1.0, grid=GRID)
+    # (0.5, 0.7) and (0.9, 1.0) are born by 1.0; (1.2, 1.3) is not
+    assert got[0].loops == 2
+    assert got[0].persistence == pytest.approx(0.2 + 0.1)
+    assert got[1].loops is None and got[1].persistence is None
+
+
 def test_below_every_birth_there_is_no_loop_and_so_no_variation() -> None:
     diagrams: list[np.ndarray | None] = list(series(60, 3))
     got = at_scale(diagrams, [None] * 60, step=5, scale=0.0, grid=GRID)

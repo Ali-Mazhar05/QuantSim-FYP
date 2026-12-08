@@ -49,6 +49,11 @@ def cut(h1: NDArray[np.float64], scale: float) -> NDArray[np.float64]:
     return np.column_stack([kept[:, 0], np.minimum(kept[:, 1], scale)])
 
 
+def _persistence(pairs: NDArray[np.float64]) -> float:
+    """Total persistence of a diagram, ``sum(d - b)`` over its pairs."""
+    return float(np.sum(pairs[:, 1] - pairs[:, 0])) if pairs.shape[0] else 0.0
+
+
 def default_scale(diagrams: Sequence[NDArray[np.float64] | None]) -> float:
     """An analysis's default scale: the median birth of each window's most persistent loop.
 
@@ -75,9 +80,13 @@ def default_scale(diagrams: Sequence[NDArray[np.float64] | None]) -> float:
 @dataclass(frozen=True)
 class WindowAtScale:
     """One window's results at the scale: ``levels`` is ``None`` for a skipped window, and
-    ``transition`` is ``None`` when the window or the one before it was skipped."""
+    ``transition`` is ``None`` when the window or the one before it was skipped. ``loops`` is the
+    number of H1 pairs born by the scale and ``persistence`` their total persistence in the cut
+    diagram, ``sum(min(d, ε) - b)``; both are ``None`` for a skipped window."""
 
     levels: NDArray[np.float64] | None
+    loops: int | None
+    persistence: float | None
     l1: float | None
     l2: float | None
     complexity: Score
@@ -98,7 +107,8 @@ def at_scale(
     With ``Λ_i = landscapes(cut(Dgm_i, ε))`` (D5): ``complexity = scores(L1(Λ), step)`` (D6);
     ``d_i = ||Λ_i - Λ_(i-1)||_2`` when windows i and i - 1 were both analysed, and the flag of
     ``transitions(d)`` (D7); ``shift = scores(d, step)``, the D6 rule applied to the distances,
-    where a window without a distance counts as skipped.
+    where a window without a distance counts as skipped. The H1 structure behind the distance
+    is reported too: ``loops_i = |cut(Dgm_i, ε)|`` and ``persistence_i = sum(min(d, ε) - b)``.
 
     Reference: ADR 07 D5 to D7 and D11; Gidea, M. and Katz, Y. (2018), "Topological data
     analysis of financial time series: landscapes of crashes", Physica A 491, 820-834.
@@ -109,9 +119,12 @@ def at_scale(
         if (h1 is None) != (reason is not None):
             raise ValueError("a window has a diagram exactly when it was not skipped")
     t = np.asarray(grid, dtype=np.float64)
+    cuts = [None if h1 is None else cut(h1, scale) for h1 in diagrams]
     levels: list[NDArray[np.float64] | None] = [
-        None if h1 is None else landscapes(cut(h1, scale), t) for h1 in diagrams
+        None if c is None else landscapes(c, t) for c in cuts
     ]
+    loops: list[int | None] = [None if c is None else int(c.shape[0]) for c in cuts]
+    persistences: list[float | None] = [None if c is None else _persistence(c) for c in cuts]
     pairs = [None if lv is None else norms(lv, t) for lv in levels]
     l1s: list[float | None] = [None if p is None else p[0] for p in pairs]
     l2s: list[float | None] = [None if p is None else p[1] for p in pairs]
@@ -136,6 +149,8 @@ def at_scale(
     return [
         WindowAtScale(
             levels=levels[i],
+            loops=loops[i],
+            persistence=persistences[i],
             l1=l1s[i],
             l2=l2s[i],
             complexity=complexity[i],

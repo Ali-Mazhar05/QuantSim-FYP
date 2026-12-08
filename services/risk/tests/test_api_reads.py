@@ -243,6 +243,14 @@ async def test_the_signal_defaults_to_the_median_birth_of_the_most_persistent_lo
     signal = await reads.ok(f"{reads.base}/signal")
     assert signal["default_scale"] == pytest.approx(default_scale(diagrams))
     assert signal["scale"] == signal["default_scale"] and signal["exploratory"] is False
+    # the H1 structure behind the signal: the loops of each diagram cut at the scale
+    for row, h1 in zip(signal["windows"], diagrams, strict=True):
+        if h1 is None:
+            assert row["loops"] is None and row["persistence"] is None
+        else:
+            kept = cut(h1, signal["scale"])
+            assert row["loops"] == kept.shape[0]
+            assert row["persistence"] == pytest.approx(float(np.sum(kept[:, 1] - kept[:, 0])))
     skipped = signal["windows"][SKIPPED_AT]
     assert skipped["l1"] is None and skipped["shift_reason"] == SKIPPED
     assert signal["windows"][SKIPPED_AT + 1]["shift_reason"] == "the window before was skipped"
