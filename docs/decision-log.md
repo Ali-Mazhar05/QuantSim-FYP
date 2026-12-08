@@ -839,3 +839,30 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
   (`useComplex`), the chart components' optional props; ADR 06 (second Lane C amendment).
 - **If changed:** a loop representative other than the shortest cycle through the birth edge is a change to
   `_shortest_cycle`; resetting ε per window is the page's `epsilon` state.
+
+### DL-055 The chosen ε drives the homology, landscape, flags and score; the headline is the regime-shift score
+
+- **Asked:** after DL-054 the slider changed what the page draws at ε, but the stored homology, landscape,
+  flags and score were those of the whole filtration, so choosing ε changed none of them. The Risk Overview
+  and Composite pages showed a fixed TDA score of 84 (ADR 10). The demo must be accurate and controllable,
+  from picking an analysis to the score. How should ε reach the results, and which score leads?
+- **Decided:** ADR 07 D11, written before any result at ε was computed. Persistent homology is that of the
+  Rips filtration stopped at ε, equal to the stored diagram cut at ε. The landscape, the norms, the flags and
+  both scores are recomputed from the cut diagrams on read, for one ε per analysis, which replaces DL-054's
+  per-window default. Before the user moves the slider, ε is the analysis's typical loop scale (the median
+  birth of each window's most persistent loop).
+  The headline TDA score is the new regime-shift score (the D7 distance z-scored against the trailing year).
+  Today's score is shown as topological complexity, with its level inverted. Risk Overview's TDA card and the
+  Composite page use the headline score of the window shown on the TDA page's signal stage, at the analysis
+  and ε chosen there (ADR 10 amendment); a window without a score is left out of the composite, with its
+  reason. The study tests the regime-shift score at the default ε and at ε = 2 by D11's pre-registered
+  rule.
+- **Why:** the user's choices of 8 Dec 2026 ("typical loop scale", "regime shift", "overview and
+  composite"). Cutting the stored diagram is exact (it equals Ripser's `thresh`) and costs milliseconds, so
+  nothing new is stored. The complexity score's recorded result (higher scores, lower next-20-session
+  volatility) is kept and shown the right way round instead of hidden. Pre-registering the test, and labelling
+  every other ε as exploratory, stops a tuned ε being read as evidence.
+- **Affects:** ADR 07 D11; ADR 10; the risk service's TDA reads; the TDA, Risk Overview and Composite pages;
+  `services/risk/studies/tda_validation.py`.
+- **If changed:** a different default rule or headline is a change to D11 before the study is rerun, never
+  after.
