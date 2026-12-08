@@ -856,13 +856,16 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
   Composite page use the headline score of the window shown on the TDA page's signal stage, at the analysis
   and ε chosen there (ADR 10 amendment); a window without a score is left out of the composite, with its
   reason. The study tests the regime-shift score at the default ε and at ε = 2 by D11's pre-registered
-  rule.
+  rule. The signal also reports each window's loops born by ε and their total persistence in the cut
+  diagram, so the page and the risk cards can say what changed in the loops. On 8 Dec 2026
+  `services/risk/studies/shift_validation.py` ran the test. The result is inconclusive at both scales
+  (partial ρ −0.02 [−0.11, 0.09] and −0.01 [−0.13, 0.13], n = 511; `docs/report/tda-regime-shift.md`).
 - **Why:** the user's choices of 8 Dec 2026 ("typical loop scale", "regime shift", "overview and
   composite"). Cutting the stored diagram is exact (it equals Ripser's `thresh`) and costs milliseconds, so
   nothing new is stored. The complexity score's recorded result (higher scores, lower next-20-session
   volatility) is kept and shown the right way round instead of hidden. Pre-registering the test, and labelling
   every other ε as exploratory, stops a tuned ε being read as evidence.
 - **Affects:** ADR 07 D11; ADR 10; the risk service's TDA reads; the TDA, Risk Overview and Composite pages;
-  `services/risk/studies/tda_validation.py`.
+  `services/risk/studies/tda_validation.py` and `services/risk/studies/shift_validation.py`.
 - **If changed:** a different default rule or headline is a change to D11 before the study is rerun, never
   after.
