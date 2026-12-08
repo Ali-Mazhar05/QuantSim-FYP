@@ -56,6 +56,41 @@ const MODULE_STEP: Record<RiskModuleKey, FlowStep> = {
   ml: 'ML_COMPLETE',
 }
 
+/** The analysis and scale ε chosen on the TDA page; null means its default (the newest analysis,
+ * the analysis's typical loop scale). Kept across pages, so returning to the page keeps them. */
+export interface TdaChoice {
+  analysisId: string | null
+  scale: number | null
+}
+
+/** What the TDA page's last stage shows, for Risk Overview, Composite and the alerts (ADR 10
+ * amendment): the regime-shift score of the window at ε, or the reason it has none. */
+export interface TdaResult {
+  analysisId: string
+  scale: number
+  exploratory: boolean
+  windowEnd: string
+  score: number | null
+  reason: string | null
+  /** End of the latest window flagged at ε up to the one shown, if any. */
+  flaggedAt: string | null
+  /** Windows of the analysis flagged at ε. */
+  flaggedCount: number
+  windowLength: number
+  /** The analysis in words, e.g. "8 names, 2019-01-02 to 2021-12-31". */
+  analysisLabel: string
+  /** When the analysis finished. */
+  completedAt: string
+  /** Loops (H1) born by ε in this window and in the one before (null if skipped or none before). */
+  loops: number | null
+  loopsBefore: number | null
+  /** Landscape distance from the window before, and the flag threshold, at ε. */
+  distance: number | null
+  threshold: number | null
+}
+
+const NO_TDA_CHOICE: TdaChoice = { analysisId: null, scale: null }
+
 interface DemoState {
   /** True only while a real platform session is held; there is no demo session. */
   authenticated: boolean
@@ -75,6 +110,13 @@ interface DemoState {
   /** Modules whose alerts have been raised into the notification tray. */
   alertModules: RiskModuleKey[]
   dismissedAlertIds: string[]
+  tdaChoice: TdaChoice
+  tdaResult: TdaResult | null
+  /** Pick an analysis: its scale goes back to the default and the published result is cleared. */
+  chooseTdaAnalysis: (id: string) => void
+  /** Set ε for the chosen analysis, or null for its default. */
+  chooseTdaScale: (scale: number | null) => void
+  publishTdaResult: (result: TdaResult | null) => void
   startSession: (account: SignedInUser) => void
   logout: () => void
   setRole: (role: Role) => void
@@ -104,8 +146,21 @@ export const useDemoStore = create<DemoState>((set, get) => ({
   riskQueue: [],
   alertModules: [],
   dismissedAlertIds: [],
+  tdaChoice: NO_TDA_CHOICE,
+  tdaResult: null,
+  chooseTdaAnalysis: (id) => set({ tdaChoice: { analysisId: id, scale: null }, tdaResult: null }),
+  chooseTdaScale: (scale) => set((s) => ({ tdaChoice: { ...s.tdaChoice, scale } })),
+  publishTdaResult: (result) => set({ tdaResult: result }),
   startSession: (account) => set({ authenticated: true, account, role: account.role }),
-  logout: () => set({ authenticated: false, account: null, role: 'Viewer', activeEnvironmentId: null }),
+  logout: () =>
+    set({
+      authenticated: false,
+      account: null,
+      role: 'Viewer',
+      activeEnvironmentId: null,
+      tdaChoice: NO_TDA_CHOICE,
+      tdaResult: null,
+    }),
   // The top bar may preview the account's own role or a lower one, never a higher one
   setRole: (role) =>
     set((s) => (!s.account || ROLE_RANK[role] > ROLE_RANK[s.account.role] ? s : { ...s, role })),
@@ -125,6 +180,8 @@ export const useDemoStore = create<DemoState>((set, get) => ({
       riskQueue: [],
       alertModules: [],
       dismissedAlertIds: [],
+      tdaChoice: NO_TDA_CHOICE,
+      tdaResult: null,
     }),
   raiseRiskAlerts: (keys) => set({ alertModules: keys }),
   dismissAlert: (id) =>
@@ -155,5 +212,6 @@ export const useDemoStore = create<DemoState>((set, get) => ({
       flowStep: 'TRADING_COMPLETE',
       alertModules: [],
       dismissedAlertIds: [],
+      tdaResult: null,
     }),
 }))

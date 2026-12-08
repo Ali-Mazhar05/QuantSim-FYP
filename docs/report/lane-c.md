@@ -253,6 +253,8 @@ Path conventions:
 | C-FR-20 | Planted-fault report equals the stored expected report on TEST | Partial: the dataset, its tests and the comparison are merged (#254); the runs are Ali's | `contracts/fixtures/c22/QSFLT.json` (generated, seeded); `test_c22_dataset.py` (12 test functions, 19 cases: the faults sit where the market's rules plant them, and the market's gate catches each by its own rule); `services/risk/studies/c22/compare.py`. The rules themselves are proved locally by `services/market/tests/realdata/test_faults_in_real_data.py`, which CI skips because its vendor corpus is not committed. <needs: `contracts/fixtures/c22/expected-report.json` from Ali's DEV run> <needs: Ali's TEST run id, its date and the comparison's "0 differences"> |
 | C-FR-21 | Performance claims with p50, p95 and confidence intervals | Partial (#256): every claim measured; the host line is missing | `docs/report/performance.md` from `services/risk/studies/performance.py`: n = 30 per claim (10 for the full TDA run), p50, p95 and a 2,000-resample seeded bootstrap 95% interval, DEV build 153, 5 Dec 2026 (section 11); `test_performance_study.py` (7 tests). <needs: the lab PC's CPU, cores, RAM and OS, from Ali> |
 | C-FR-22 | Report evidence generated from the project | Partial: the ERDs, diagrams and tables are generated or built from the repository; the no-placeholder check still finds the gaps listed at the end | ERD tests of market, simulation, trading and risk (`services/*/tests/test_erd.py`, 2 each) pass on `develop` at `2913c4b`; `docs/report/iteration2-report.md` (design-evolution table from `docs/adr/`); `docs/diagrams/engine-sequence.md`, `docs/diagrams/job-states.md` |
+| C-FR-23 | One filtration scale ε across the complex, homology and landscape stages; the complex and the loops (H1) alive at ε, computed by the service | Implemented (#294): ε is kept across windows; the service computes the complex from the stored distance matrix (DL-054, ADR 06 amendment of 8 Dec) | `tests/tda/test_filtration.py` (14 test functions, 16 cases: the unit square, hexagon and two-square cases; the live loops equal the stored H1 pairs alive at ε, 200 Hypothesis cases; a loop is alive at its stored birth with its edge drawn; reordering the assets gives the same complex); `test_api_reads.py::test_the_complex_is_computed_from_the_stored_distance_matrix`, `::test_a_scale_outside_0_to_2_or_missing_is_422`, and the 404, 409 and role tests; `frontend/src/pages/tda/TdaAnalysis.test.tsx` (the tests under "filtration scale ε": the complex at the default ε, a moved ε kept for every window, error and skipped window); live: the DEV gate and TEST spine step 4 (`frontend/e2e/dev-smoke/lane-c-tda.ts`) compare the complex drawn at the default ε and at 1.5 with the API's |
+| C-FR-24 | The chosen ε drives the homology, landscape, flags and score; the headline is the regime-shift score, shown on Risk Overview and in the composite | Implemented (#296; the loop table, shift chart and study: `feature/c-regime-shift-demo`). The pre-registered study (ADR 07 D11) is run: inconclusive at the default ε and at 2 (section 9.1). DL-055, ADR 06 second and third amendments, ADR 10 amendment of 8 Dec | `tests/tda/test_scale.py` (11 test functions, 13 cases: each window's loops born by ε and their persistence; the cut diagram equals Ripser's with the threshold, 150 Hypothesis cases; at 2 the results are the stored pipeline's; the default is the median birth of each window's most persistent loop; a jump in the landscape gives a shift score above 99 and a flag; a window without a distance says why); `test_api_reads.py::test_the_signal_at_2_is_the_stored_scores_and_transitions`, `::test_the_signal_defaults_to_the_median_birth_of_the_most_persistent_loops`, `::test_the_landscape_at_a_scale_is_the_stored_diagram_cut_there`, `::test_a_signal_or_landscape_scale_outside_0_to_2_is_422`, and the role test; `frontend/src/pages/tda/TdaAnalysis.test.tsx` (15 tests under "filtration scale ε": the default and a moved ε, ε = 2, the diagram cut at ε, a flat landscape, the shift score and flags at ε, the published result, every loop of the window drawn at its own birth, a window with no loop, what changed in the loops, the chart of every window); `frontend/src/services/mock/compositeRisk.test.ts` (9 tests: the explanation by the change in loops, the live TDA lens, an unscored lens left out of the composite, the alert); `frontend/src/pages/risk/RiskOverview.test.tsx` (3 tests: the card shows the published score, the reason, never 84); `tests/test_shift_validation.py` (3 test functions, 6 cases: the study end to end on generated inputs and reproducible, the partial correlation, the verdict rule); `docs/report/tda-regime-shift.md`; live: the DEV gate steps 5 and 7 and the TDA card (`frontend/e2e/dev-smoke/lane-c-tda.ts`); `GET /api/risk/tda/analyses/9a69e8e4-20d9-443b-94c5-d09ff2539b7d/signal` on DEV, 8 Dec 2026 (develop `a09030e`): default ε 1.035, 566 windows, 35 flagged, as in the study; the window ending 2022-10-07 scores 97.9 with a landscape distance of 0.01288 against a threshold of 0.00809 |
 
 ### 7.2 Non-functional requirements
 
@@ -278,10 +280,10 @@ Path conventions:
 
 | | Implemented | Partial | Pending | Total |
 |---|---|---|---|---|
-| C-FR | 18 | 4 | 0 | 22 |
+| C-FR | 20 | 4 | 0 | 24 |
 | C-NFR | 15 | 0 | 0 | 15 |
 
-Partial: C-FR-18, 19, 20, 21 and 22, each for the reason in its row.
+Partial: C-FR-18, 20, 21 and 22, each for the reason in its row.
 
 ## 8. Test results
 
@@ -372,6 +374,33 @@ The score is not a forecast:
 No window between February and April 2020 is flagged, and the parameters were not tuned to make
 one. Gidea and Katz (2018) used a different point cloud and period, so this study neither confirms
 nor refutes their result.
+
+### 9.1 The regime-shift score: the pre-registered test (ADR 07 D11)
+
+`docs/report/tda-regime-shift.md`, generated by `services/risk/studies/shift_validation.py` on 8 Dec
+2026 from the inputs above (40 names, 60 / 5, 566 windows, fetched from DEV on 5 Dec). The test
+was committed in ADR 07 D11 (`08a4d37`) before any result at a scale was computed. The analysis
+default ε is 1.035.
+
+| Scale | Partial Spearman ρ with the next 20 sessions' volatility, given the last 20 (n = 511) | Result | Flagged windows |
+|---|---|---|---|
+| The default ε | −0.02 [−0.11, 0.09] | Inconclusive | 35 |
+| ε = 2 | −0.01 [−0.13, 0.13] | Inconclusive | 50 |
+
+- **Primary.** Neither interval excludes zero, so by the rule fixed in advance the test neither
+  supports nor contradicts the regime-shift score as a volatility signal, at either scale.
+- **What it is not.** The plain rank correlation of the shift score at the default ε with the next
+  20 sessions' volatility is −0.02 [−0.15, 0.13], against −0.24 for the L1 score (section 9), so it
+  is not a disguised low-volatility reading. At ε = 2 it is −0.21 [−0.36, −0.05].
+- **Secondary, reported and not scored.** At the default ε, Dec 2018 averages 63.9 (84th
+  percentile, peak 77.4 on 2018-12-14) and Feb–Mar 2020 averages 52.5 (65th percentile, peak 80.1
+  on 2020-03-18); neither has a flagged window. 2022 has 3 flagged windows, the highest 97.9 on
+  2022-10-07.
+
+**Conclusion.** The regime-shift score marks windows whose loops (H1) reorganise more than the
+trailing year's moves. It is not shown to forecast volatility beyond what the last 20 sessions
+already give, and the page and the risk cards say what changed in the loops rather than claim a
+forecast.
 
 ## 10. Data readiness and the planted-fault result
 
@@ -475,8 +504,9 @@ Only the first was cut: C19 is not built. The event and the null models are buil
 - **The score is descriptive, not predictive** (section 9). It falls as volatility rises, and a
   basket bootstrap moves it by a median band of 36.8 points. The page and the demo must present it
   that way.
-- **Two TDA scores.** Risk Overview still shows the prototype's fixed score of 84; only the TDA
-  Analysis page's score is real (ADR 10). Four of the six mock pages do not say they are mock.
+- **Mock lenses beside the real one.** Risk Overview and Composite show the TDA page's regime-shift
+  score in place of the prototype's fixed 84 (C-FR-24, ADR 10 amendment), but the stress and ML
+  scores they combine it with are still fixed. Four of the six mock pages do not say they are mock.
 - **40 names.** The basket is capped until C4's limit is raised. That would also need a migration
   of `tda_analysis_basket_size` and a new ADR.
 - **Shared sessions.** C4 uses only the sessions every instrument has, so one name with a short

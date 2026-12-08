@@ -27,7 +27,9 @@ export default function Replay() {
   // while the slider is held the page shows where it is, and only on release is the server told
   const [seeking, setSeeking] = useState<number | null>(null)
 
-  const instrumentId = active?.instrumentIds[0]
+  // the instrument the chart draws: the picked one, else the environment's first. The clock covers them all
+  const [picked, setPicked] = useState<string | undefined>(undefined)
+  const instrumentId = picked && active?.instrumentIds.includes(picked) ? picked : active?.instrumentIds[0]
   const key = active && instrumentId ? `${active.id}:${instrumentId}` : null
   const start = active?.start
   const end = active?.end
@@ -81,6 +83,23 @@ export default function Replay() {
       <Panel
         title={active ? `${active.name} — ${active.type}` : 'Replay'}
         subtitle={active ? `${active.start} → ${active.end} · ${active.frequency}` : undefined}
+        action={
+          active && active.instrumentIds.length > 1 ? (
+            <select
+              aria-label="Instrument"
+              data-testid="replay-instrument"
+              className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-xs"
+              value={instrumentId}
+              onChange={(e) => setPicked(e.target.value)}
+            >
+              {active.instrumentIds.map((id, i) => (
+                <option key={id} value={id}>
+                  {active.instruments[i] ?? id}
+                </option>
+              ))}
+            </select>
+          ) : undefined
+        }
       >
         {body}
         {sessionError && <ErrorNote error={sessionError} />}

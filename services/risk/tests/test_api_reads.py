@@ -16,6 +16,9 @@ from sqlalchemy import text, update
 
 from qs_risk.adapters.file_correlations import FileCorrelationSource
 from qs_risk.domain.tda import GRID
+from qs_risk.domain.tda.filtration import complex_at
+from qs_risk.domain.tda.landscape import landscapes, norms
+from qs_risk.domain.tda.scale import cut, default_scale
 from qs_risk.models import job, tda_analysis
 from qs_risk.settings import RiskSettings
 from qs_template import Database
@@ -169,6 +172,113 @@ async def test_each_artifact_equals_what_the_job_stored(reads: Reads) -> None:
     assert (landscape["l1"], landscape["l2"]) == (stored_landscape[0].l1, stored_landscape[0].l2)
 
 
+async def test_the_complex_is_computed_from_the_stored_distance_matrix(reads: Reads) -> None:
+    window = (await reads.windows())[DROPPED_AT]
+    url = f"{reads.base}/windows/{window['id']}"
+    matrix = np.array((await reads.ok(f"{url}/distance"))["distance"])
+    stored_h1 = (await reads.ok(f"{url}/diagram"))["h1"]
+    for scale in (0.0, 0.7, 1.0, 1.3, 2.0):
+        got = await reads.ok(f"{url}/complex", scale=scale)
+        expected = complex_at(matrix, scale)
+        assert got["symbols"] == window["symbols"] and got["scale"] == scale
+        assert got["edges"] == [list(e) for e in expected.edges]
+        assert got["triangles"] == [list(t) for t in expected.triangles]
+        assert got["components"] == expected.components
+        assert got["loops"] == [
+            {"birth": lp.birth, "death": lp.death, "cycle": list(lp.cycle)} for lp in expected.loops
+        ]
+        # the loops are the stored diagram's H1 pairs alive at the scale, exactly
+        alive = sorted(p for p in stored_h1 if p[0] <= scale < p[1])
+        assert sorted([lp["birth"], lp["death"]] for lp in got["loops"]) == alive
+    assert (await reads.ok(f"{url}/complex", scale=2.0))["components"] == 1
+    # the page starts the slider at a stored birth: its loop is alive there and its edge drawn
+    for birth, death in stored_h1:
+        at_birth = await reads.ok(f"{url}/complex", scale=birth)
+        [loop] = [lp for lp in at_birth["loops"] if [lp["birth"], lp["death"]] == [birth, death]]
+        assert sorted(loop["cycle"][:2]) in at_birth["edges"]
+
+
+async def test_a_scale_outside_0_to_2_or_missing_is_422(reads: Reads) -> None:
+    window = (await reads.windows())[DROPPED_AT]["id"]
+    url = f"{reads.base}/windows/{window}/complex"
+    for params in ({"scale": -0.1}, {"scale": 2.5}, {"scale": "x"}, {}):
+        response = await reads.get(url, **params)
+        assert response.status_code == 422, params
+
+
+async def test_the_signal_at_2_is_the_stored_scores_and_transitions(reads: Reads) -> None:
+    # every correlation distance is at most 2, so cutting there changes nothing (ADR 07 D11)
+    signal = await reads.ok(f"{reads.base}/signal", scale=2.0)
+    stored = {s["window_id"]: s for s in await reads.ok(f"{reads.base}/scores")}
+    flags = {t["window_id"]: t for t in await reads.ok(f"{reads.base}/transitions")}
+    assert [w["window_id"] for w in signal["windows"]] == [w["id"] for w in await reads.windows()]
+    assert signal["scale"] == 2.0 and signal["exploratory"] is False
+    for w in signal["windows"]:
+        score = stored[w["window_id"]]
+        if score["score"] is None:
+            assert w["complexity"] is None and w["complexity_reason"] == score["reason"]
+        else:
+            assert w["complexity"] == pytest.approx(score["score"])
+        flag = flags.get(w["window_id"])
+        if flag is None:
+            assert w["landscape_distance"] is None and w["flagged"] is False
+        else:
+            assert w["landscape_distance"] == pytest.approx(flag["landscape_distance"])
+            assert w["flagged"] == flag["flagged"]
+            assert (w["threshold"] is None) == (flag["threshold"] is None)
+
+
+async def test_the_signal_defaults_to_the_median_birth_of_the_most_persistent_loops(
+    reads: Reads,
+) -> None:
+    windows = await reads.windows()
+    diagrams = [
+        None
+        if w["skipped_reason"]
+        else np.asarray(
+            (await reads.ok(f"{reads.base}/windows/{w['id']}/diagram"))["h1"], dtype=np.float64
+        ).reshape(-1, 2)
+        for w in windows
+    ]
+    signal = await reads.ok(f"{reads.base}/signal")
+    assert signal["default_scale"] == pytest.approx(default_scale(diagrams))
+    assert signal["scale"] == signal["default_scale"] and signal["exploratory"] is False
+    # the H1 structure behind the signal: the loops of each diagram cut at the scale
+    for row, h1 in zip(signal["windows"], diagrams, strict=True):
+        if h1 is None:
+            assert row["loops"] is None and row["persistence"] is None
+        else:
+            kept = cut(h1, signal["scale"])
+            assert row["loops"] == kept.shape[0]
+            assert row["persistence"] == pytest.approx(float(np.sum(kept[:, 1] - kept[:, 0])))
+    skipped = signal["windows"][SKIPPED_AT]
+    assert skipped["l1"] is None and skipped["shift_reason"] == SKIPPED
+    assert signal["windows"][SKIPPED_AT + 1]["shift_reason"] == "the window before was skipped"
+    elsewhere = 1.0 if abs(signal["default_scale"] - 1.0) > 1e-6 else 1.1
+    assert (await reads.ok(f"{reads.base}/signal", scale=elsewhere))["exploratory"] is True
+
+
+async def test_the_landscape_at_a_scale_is_the_stored_diagram_cut_there(reads: Reads) -> None:
+    window = (await reads.windows())[DROPPED_AT]
+    url = f"{reads.base}/windows/{window['id']}"
+    h1 = np.asarray((await reads.ok(f"{url}/diagram"))["h1"], dtype=np.float64).reshape(-1, 2)
+    stored = await reads.ok(f"{url}/landscape")
+    assert await reads.ok(f"{url}/landscape", scale=2.0) == pytest.approx(stored)
+    for scale in (0.0, 0.9, 1.2):
+        got = await reads.ok(f"{url}/landscape", scale=scale)
+        levels = landscapes(cut(h1, scale), GRID)
+        assert np.allclose(got["levels"], levels)
+        assert (got["l1"], got["l2"]) == pytest.approx(norms(levels, GRID))
+
+
+async def test_a_signal_or_landscape_scale_outside_0_to_2_is_422(reads: Reads) -> None:
+    window = (await reads.windows())[DROPPED_AT]["id"]
+    for url in (f"{reads.base}/signal", f"{reads.base}/windows/{window}/landscape"):
+        for scale in (-0.1, 2.5):
+            assert (await reads.get(url, scale=scale)).status_code == 422, (url, scale)
+    assert (await reads.get(f"{API}/tda/analyses/{uuid.uuid4()}/signal")).status_code == 404
+
+
 async def test_scores_and_transitions_are_in_time_order(reads: Reads) -> None:
     scores = await reads.ok(f"{reads.base}/scores")
     windows = await reads.windows()
@@ -203,25 +313,28 @@ async def test_unknown_analyses_and_windows_are_404(reads: Reads) -> None:
     unknown = uuid.uuid4()
     window = (await reads.windows())[0]["id"]
     other = await analysed(reads.database, reads.settings, reads.path)
+    no_scale: dict[str, float] = {}
     urls = [
-        f"{API}/tda/analyses/{unknown}",
-        f"{API}/tda/analyses/{unknown}/windows",
-        f"{API}/tda/analyses/{unknown}/scores",
-        f"{API}/tda/analyses/{unknown}/transitions",
-        f"{reads.base}/windows/{unknown}/distance",
+        (f"{API}/tda/analyses/{unknown}", no_scale),
+        (f"{API}/tda/analyses/{unknown}/windows", no_scale),
+        (f"{API}/tda/analyses/{unknown}/scores", no_scale),
+        (f"{API}/tda/analyses/{unknown}/transitions", no_scale),
+        (f"{reads.base}/windows/{unknown}/distance", no_scale),
+        (f"{reads.base}/windows/{unknown}/complex", {"scale": 1.0}),
         # a real window, asked for under another analysis
-        f"{API}/tda/analyses/{other}/windows/{window}/diagram",
+        (f"{API}/tda/analyses/{other}/windows/{window}/diagram", no_scale),
     ]
-    for url in urls:
-        response = await reads.get(url)
+    for url, params in urls:
+        response = await reads.get(url, **params)
         assert response.status_code == 404, url
         assert response.json()["type"] == "urn:quantsim:problem:not-found"
 
 
 async def test_an_artifact_of_a_skipped_window_is_409(reads: Reads) -> None:
     skipped = (await reads.windows())[SKIPPED_AT]["id"]
-    for artifact in ("distance", "diagram", "betti", "landscape"):
-        response = await reads.get(f"{reads.base}/windows/{skipped}/{artifact}")
+    for artifact in ("distance", "diagram", "betti", "landscape", "complex"):
+        params = {"scale": 1.0} if artifact == "complex" else {}
+        response = await reads.get(f"{reads.base}/windows/{skipped}/{artifact}", **params)
         assert response.status_code == 409, artifact
         problem = response.json()
         assert problem["type"] == "urn:quantsim:problem:analysis-not-ready"

@@ -414,6 +414,116 @@
         "title": "BettiOut",
         "type": "object"
       },
+      "ComplexOut": {
+        "description": "A window's Vietoris-Rips complex at one scale, computed from its stored distance matrix\n(C-FR-23).",
+        "example": {
+          "components": 1,
+          "edges": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "loops": [
+            {
+              "birth": 1.0,
+              "cycle": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "death": 1.414
+            }
+          ],
+          "scale": 1.2,
+          "symbols": [
+            "AAPL",
+            "MSFT",
+            "JPM",
+            "XOM"
+          ],
+          "triangles": [],
+          "window_id": "7e1d2c3b-4a5f-4e6d-8c7b-9a0f1e2d3c4b"
+        },
+        "properties": {
+          "components": {
+            "description": "Connected components at the scale (Betti 0)",
+            "title": "Components",
+            "type": "integer"
+          },
+          "edges": {
+            "description": "Pairs of symbol indices with D <= scale",
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "loops": {
+            "description": "H1 features alive at the scale (birth <= scale < death): Betti 1",
+            "items": {
+              "$ref": "#/components/schemas/LoopOut"
+            },
+            "title": "Loops",
+            "type": "array"
+          },
+          "scale": {
+            "description": "The filtration scale epsilon, a distance in [0, 2]",
+            "title": "Scale",
+            "type": "number"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Symbols",
+            "type": "array"
+          },
+          "triangles": {
+            "description": "Triples of symbol indices whose three distances are all <= scale",
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Triangles",
+            "type": "array"
+          },
+          "window_id": {
+            "format": "uuid",
+            "title": "Window Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_id",
+          "scale",
+          "symbols",
+          "edges",
+          "triangles",
+          "components",
+          "loops"
+        ],
+        "title": "ComplexOut",
+        "type": "object"
+      },
       "DiagramOut": {
         "description": "A window's persistence pairs: finite pairs only, with death after birth.",
         "example": {
@@ -650,6 +760,36 @@
         "title": "LandscapeOut",
         "type": "object"
       },
+      "LoopOut": {
+        "description": "An H1 feature alive at the chosen scale and one cycle of assets that represents it.",
+        "properties": {
+          "birth": {
+            "description": "Length of the edge whose entry created the loop",
+            "title": "Birth",
+            "type": "number"
+          },
+          "cycle": {
+            "description": "Indices into symbols, in order round the loop, starting with the edge that created it; empty if no cycle could be traced",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Cycle",
+            "type": "array"
+          },
+          "death": {
+            "description": "Length of the edge whose entry closed it",
+            "title": "Death",
+            "type": "number"
+          }
+        },
+        "required": [
+          "birth",
+          "death",
+          "cycle"
+        ],
+        "title": "LoopOut",
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": true,
         "description": "RFC 9457 problem details; some problems add fields, such as job_id",
@@ -761,6 +901,68 @@
           "reason"
         ],
         "title": "ScoreOut",
+        "type": "object"
+      },
+      "SignalOut": {
+        "description": "Every window's scores and flag at one scale ε, computed from the stored diagrams cut at\nε (C-FR-24). At ε = 2 they equal the stored scores and transitions.",
+        "example": {
+          "analysis_id": "3b0c8f9e-5d6a-4c1b-9f3e-2a7d4e6b8c10",
+          "default_scale": 1.21,
+          "exploratory": false,
+          "scale": 1.21,
+          "windows": [
+            {
+              "complexity": 31.4,
+              "flagged": true,
+              "l1": 0.0021,
+              "landscape_distance": 0.0042,
+              "loops": 3,
+              "persistence": 0.084,
+              "shift": 88.0,
+              "threshold": 0.0031,
+              "window_end": "2020-03-31",
+              "window_id": "7e1d2c3b-4a5f-4e6d-8c7b-9a0f1e2d3c4b"
+            }
+          ]
+        },
+        "properties": {
+          "analysis_id": {
+            "format": "uuid",
+            "title": "Analysis Id",
+            "type": "string"
+          },
+          "default_scale": {
+            "description": "The analysis's default ε: the median birth of each window's most persistent loop (2 if none has a loop)",
+            "title": "Default Scale",
+            "type": "number"
+          },
+          "exploratory": {
+            "description": "True when ε is neither the default nor 2, the two scales the study tests",
+            "title": "Exploratory",
+            "type": "boolean"
+          },
+          "scale": {
+            "description": "The filtration scale ε the results are computed at",
+            "title": "Scale",
+            "type": "number"
+          },
+          "windows": {
+            "description": "Every stored window, in order",
+            "items": {
+              "$ref": "#/components/schemas/WindowSignalOut"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "analysis_id",
+          "scale",
+          "default_scale",
+          "exploratory",
+          "windows"
+        ],
+        "title": "SignalOut",
         "type": "object"
       },
       "TransitionOut": {
@@ -960,6 +1162,150 @@
           "next_cursor"
         ],
         "title": "WindowPage",
+        "type": "object"
+      },
+      "WindowSignalOut": {
+        "description": "One window's results at the analysis's scale ε (ADR 07 D11).",
+        "properties": {
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Topological complexity, 0 to 100: the D6 score of the L1 norm at ε",
+            "title": "Complexity"
+          },
+          "complexity_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no complexity score",
+            "title": "Complexity Reason"
+          },
+          "flagged": {
+            "description": "A regime transition at ε (D7)",
+            "title": "Flagged",
+            "type": "boolean"
+          },
+          "l1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L1 norm of the landscape at ε; null if skipped",
+            "title": "L1"
+          },
+          "landscape_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Distance at ε from the window before; null without an analysed window before",
+            "title": "Landscape Distance"
+          },
+          "loops": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Loops (H1 pairs) born by ε; null if skipped",
+            "title": "Loops"
+          },
+          "persistence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Total persistence of those loops in the diagram cut at ε; null if skipped",
+            "title": "Persistence"
+          },
+          "shift": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Regime-shift score, 0 to 100: the distance z-scored against the trailing year",
+            "title": "Shift"
+          },
+          "shift_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no regime-shift score",
+            "title": "Shift Reason"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Flag threshold; null until 52 earlier distances",
+            "title": "Threshold"
+          },
+          "window_end": {
+            "format": "date",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_id": {
+            "format": "uuid",
+            "title": "Window Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_id",
+          "window_end",
+          "l1",
+          "loops",
+          "persistence",
+          "complexity",
+          "complexity_reason",
+          "landscape_distance",
+          "threshold",
+          "flagged",
+          "shift",
+          "shift_reason"
+        ],
+        "title": "WindowSignalOut",
         "type": "object"
       }
     }
@@ -1404,6 +1750,106 @@
         ]
       }
     },
+    "/api/risk/tda/analyses/{analysis_id}/signal": {
+      "get": {
+        "description": "Every window's complexity, transition and regime-shift score at ``scale``, from the\nstored H1 diagrams cut at ε (ADR 07 D11, C-FR-24).",
+        "operationId": "signal_api_risk_tda_analyses__analysis_id__signal_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Analysis Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filtration scale ε; the default if absent",
+            "in": "query",
+            "name": "scale",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filtration scale ε; the default if absent",
+              "title": "Scale"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Signal",
+        "tags": [
+          "tda"
+        ]
+      }
+    },
     "/api/risk/tda/analyses/{analysis_id}/transitions": {
       "get": {
         "operationId": "transitions_api_risk_tda_analyses__analysis_id__transitions_get",
@@ -1695,6 +2141,119 @@
         ]
       }
     },
+    "/api/risk/tda/analyses/{analysis_id}/windows/{window_id}/complex": {
+      "get": {
+        "description": "The window's complex at ``scale``: its edges, filled triangles, components, and the\nloops (H1) alive there, each with one cycle of assets (C-FR-23).",
+        "operationId": "complex_at_scale_api_risk_tda_analyses__analysis_id__windows__window_id__complex_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Analysis Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filtration scale",
+            "in": "query",
+            "name": "scale",
+            "required": true,
+            "schema": {
+              "description": "Filtration scale",
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "title": "Scale",
+              "type": "number"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplexOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Complex At Scale",
+        "tags": [
+          "tda"
+        ]
+      }
+    },
     "/api/risk/tda/analyses/{analysis_id}/windows/{window_id}/diagram": {
       "get": {
         "operationId": "diagram_api_risk_tda_analyses__analysis_id__windows__window_id__diagram_get",
@@ -1895,6 +2454,7 @@
     },
     "/api/risk/tda/analyses/{analysis_id}/windows/{window_id}/landscape": {
       "get": {
+        "description": "The stored landscape, or the landscape of the diagram cut at ``scale`` (D11).",
         "operationId": "landscape_api_risk_tda_analyses__analysis_id__windows__window_id__landscape_get",
         "parameters": [
           {
@@ -1915,6 +2475,26 @@
               "format": "uuid",
               "title": "Window Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Cut the diagram at this ε; stored if absent",
+            "in": "query",
+            "name": "scale",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cut the diagram at this ε; stored if absent",
+              "title": "Scale"
             }
           },
           {
@@ -1983,7 +2563,7 @@
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Entity"
           }
         },
         "summary": "Landscape",

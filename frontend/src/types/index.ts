@@ -213,6 +213,10 @@ export interface RiskModuleDefinition {
   metrics: RiskModuleMetric[]
   driverLabel: string
   explanation: string[]
+  /** One sentence on what the lens found, used by the composite and the alert when present. */
+  summary?: string
+  /** Why a lens that ran has no score (for TDA: the reason the API gave); it is then left out of the composite. */
+  unscoredReason?: string
 }
 
 export interface CompositeBreakdownRow {
@@ -236,6 +240,8 @@ export interface CompositeRisk {
   interpretation: string[]
   drivers: RiskDriver[]
   completedAt: string
+  /** Lenses that ran but have no score, and why; they are left out of the composite. */
+  unscored: { key: RiskModuleKey; title: string; reason: string }[]
 }
 
 export interface Alert {

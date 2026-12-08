@@ -10,10 +10,14 @@ from datetime import datetime
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from qs_risk.analyses import reconcile
+from qs_risk.domain.tda.filtration import SCALE_MAX, complex_at
+from qs_risk.domain.tda.landscape import landscapes, norms
+from qs_risk.domain.tda.scale import at_scale, cut, default_scale
 from qs_risk.models import (
     betti_sequence,
     distance_matrix,
@@ -35,19 +39,27 @@ from qs_risk.schemas import (
     AnalysisOut,
     AnalysisPage,
     BettiOut,
+    ComplexOut,
     DiagramOut,
     DistanceOut,
     DroppedOut,
     LandscapeOut,
+    LoopOut,
     ScoreOut,
+    SignalOut,
     TransitionOut,
     WindowOut,
     WindowPage,
+    WindowSignalOut,
 )
 from qs_template.errors import ServiceError
 
 NOT_FOUND = "urn:quantsim:problem:not-found"
 NOT_READY = "urn:quantsim:problem:analysis-not-ready"
+
+
+SCALE_TOLERANCE = 1e-9
+"""Scales closer than this are the same scale (the default is sent back as a JSON float)."""
 
 
 def not_found(what: str) -> ServiceError:
@@ -219,10 +231,10 @@ def _grid(analysis: Mapping[str, Any]) -> list[float]:
     return grid
 
 
-async def get_distance(
-    session: AsyncSession, analysis_id: uuid.UUID, window_id: uuid.UUID
-) -> DistanceOut:
-    _, window = await _analysed_window(session, analysis_id, window_id)
+async def _distance_matrix(
+    session: AsyncSession, window_id: uuid.UUID, n: int
+) -> np.ndarray[Any, np.dtype[np.float64]]:
+    """The full n x n matrix, rebuilt from the stored upper triangle."""
     condensed = (
         await session.execute(
             select(distance_matrix.c.condensed).where(distance_matrix.c.window_id == window_id)
@@ -230,15 +242,44 @@ async def get_distance(
     ).scalar_one_or_none()
     if condensed is None:
         raise not_found("Distance matrix")
-    n = len(window.symbols)
     distance = np.zeros((n, n), dtype=np.float64)
     distance[np.triu_indices(n, k=1)] = np.asarray(condensed, dtype=np.float64)
-    distance = distance + distance.T
+    result: np.ndarray[Any, np.dtype[np.float64]] = distance + distance.T
+    return result
+
+
+async def get_distance(
+    session: AsyncSession, analysis_id: uuid.UUID, window_id: uuid.UUID
+) -> DistanceOut:
+    _, window = await _analysed_window(session, analysis_id, window_id)
+    distance = await _distance_matrix(session, window_id, len(window.symbols))
     return DistanceOut(
         window_id=window_id,
         symbols=list(window.symbols),
         distance=distance.tolist(),
         correlation=(1.0 - distance**2 / 2.0).tolist(),
+    )
+
+
+async def get_complex(
+    session: AsyncSession, analysis_id: uuid.UUID, window_id: uuid.UUID, scale: float
+) -> ComplexOut:
+    """The complex at ``scale``, computed from the stored distance matrix by the domain's
+    :func:`complex_at`: the only read that computes, and it computes from a stored row."""
+    _, window = await _analysed_window(session, analysis_id, window_id)
+    distance = await _distance_matrix(session, window_id, len(window.symbols))
+    shape = complex_at(distance, scale)
+    return ComplexOut(
+        window_id=window_id,
+        scale=scale,
+        symbols=list(window.symbols),
+        edges=[list(edge) for edge in shape.edges],
+        triangles=[list(triangle) for triangle in shape.triangles],
+        components=shape.components,
+        loops=[
+            LoopOut(birth=loop.birth, death=loop.death, cycle=list(loop.cycle))
+            for loop in shape.loops
+        ],
     )
 
 
@@ -279,9 +320,22 @@ async def get_betti(
 
 
 async def get_landscape(
-    session: AsyncSession, analysis_id: uuid.UUID, window_id: uuid.UUID
+    session: AsyncSession, analysis_id: uuid.UUID, window_id: uuid.UUID, scale: float | None = None
 ) -> LandscapeOut:
+    """The stored landscape, or with ``scale`` the landscape of the diagram cut at ε (D11)."""
     analysis, _ = await _analysed_window(session, analysis_id, window_id)
+    if scale is not None:
+        h1 = (await _h1_by_window(session, [window_id]))[window_id]
+        grid = np.asarray(_grid(analysis))
+        levels = landscapes(cut(h1, scale), grid)
+        l1, l2 = norms(levels, grid)
+        return LandscapeOut(
+            window_id=window_id,
+            grid=grid.tolist(),
+            levels=levels.tolist(),
+            l1=l1,
+            l2=l2,
+        )
     row = (
         await session.execute(
             select(persistence_landscape).where(persistence_landscape.c.window_id == window_id)
@@ -335,3 +389,81 @@ async def list_transitions(session: AsyncSession, analysis_id: uuid.UUID) -> lis
         )
         for r in rows
     ]
+
+
+async def _h1_by_window(
+    session: AsyncSession, window_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, NDArray[np.float64]]:
+    """The stored H1 pairs of each window, in their stored order (empty for none)."""
+    found: dict[uuid.UUID, list[list[float]]] = {w: [] for w in window_ids}
+    rows = (
+        await session.execute(
+            select(
+                persistence_diagram.c.window_id,
+                persistence_diagram.c.birth,
+                persistence_diagram.c.death,
+            )
+            .where(
+                persistence_diagram.c.window_id.in_(window_ids),
+                persistence_diagram.c.dim == 1,
+            )
+            .order_by(persistence_diagram.c.window_id, persistence_diagram.c.idx)
+        )
+    ).all()
+    for row in rows:
+        found[row.window_id].append([row.birth, row.death])
+    return {w: np.asarray(p, dtype=np.float64).reshape(-1, 2) for w, p in found.items()}
+
+
+async def get_signal(
+    session: AsyncSession, analysis_id: uuid.UUID, scale: float | None
+) -> SignalOut:
+    """Every stored window's scores and flag at ``scale`` (the analysis's default when
+    ``None``), from the stored H1 diagrams cut at ε (ADR 07 D11, C-FR-24)."""
+    analysis = await analysis_row(session, analysis_id)
+    windows = (
+        await session.execute(
+            select(tda_window.c.id, tda_window.c.end_date, tda_window.c.skipped_reason)
+            .where(tda_window.c.analysis_id == analysis_id)
+            .order_by(tda_window.c.seq)
+        )
+    ).all()
+    analysed = [w.id for w in windows if w.skipped_reason is None]
+    h1 = await _h1_by_window(session, analysed) if analysed else {}
+    diagrams = [None if w.skipped_reason is not None else h1[w.id] for w in windows]
+    default = default_scale(diagrams)
+    chosen = default if scale is None else scale
+    results = at_scale(
+        diagrams,
+        [w.skipped_reason for w in windows],
+        analysis["step"],
+        chosen,
+        np.asarray(_grid(analysis)),
+    )
+    out = []
+    for w, r in zip(windows, results, strict=True):
+        t = r.transition
+        out.append(
+            WindowSignalOut(
+                window_id=w.id,
+                window_end=w.end_date,
+                l1=r.l1,
+                loops=r.loops,
+                persistence=r.persistence,
+                complexity=r.complexity.value,
+                complexity_reason=r.complexity.reason,
+                landscape_distance=None if t is None else t.distance,
+                threshold=None if t is None else t.threshold,
+                flagged=False if t is None else t.flagged,
+                shift=r.shift.value,
+                shift_reason=r.shift.reason,
+            )
+        )
+    tested = (default, SCALE_MAX)
+    return SignalOut(
+        analysis_id=analysis_id,
+        scale=chosen,
+        default_scale=default,
+        exploratory=all(abs(chosen - s) > SCALE_TOLERANCE for s in tested),
+        windows=out,
+    )

@@ -3,7 +3,7 @@
 // is a step function, β_k(ε) = #{(b, d) ∈ Dgm_k : b ≤ ε < d}, so each value holds until the next
 // grid point. β0 and β1 have very different ranges (up to the basket size against a few loops),
 // so each gets its own row and its own count axis, on one shared ε axis. Colours match the
-// persistence diagram's H0 and H1 marks.
+// persistence diagram's H0 and H1 marks. `epsilon` marks the slider's scale on both rows.
 
 const WIDTH = 600
 const ROW = 90
@@ -27,7 +27,17 @@ function stepPath(grid: number[], values: number[], x: (v: number) => number, y:
   return parts.join(' ')
 }
 
-export default function BettiCurves({ grid, beta0, beta1 }: { grid: number[]; beta0: number[]; beta1: number[] }) {
+export default function BettiCurves({
+  grid,
+  beta0,
+  beta1,
+  epsilon,
+}: {
+  grid: number[]
+  beta0: number[]
+  beta1: number[]
+  epsilon?: number
+}) {
   const lo = grid[0] ?? 0
   const hi = grid.at(-1) ?? 1
   const span = hi > lo ? hi - lo : 1
@@ -60,6 +70,14 @@ export default function BettiCurves({ grid, beta0, beta1 }: { grid: number[]; be
             </g>
           )
         })}
+        {epsilon !== undefined && epsilon >= lo && epsilon <= hi && (
+          <g data-testid="betti-epsilon">
+            <line x1={x(epsilon)} x2={x(epsilon)} y1={0} y2={height - 24} stroke="var(--color-text-muted)" strokeDasharray="3 3" />
+            <text x={x(epsilon) + 3} y={10} fontSize={10} fill="var(--color-text-muted)">
+              ε
+            </text>
+          </g>
+        )}
         <text x={PAD_LEFT} y={height - 4} fontSize={10} textAnchor="start" fill="var(--color-text-muted)">
           ε = {lo}
         </text>

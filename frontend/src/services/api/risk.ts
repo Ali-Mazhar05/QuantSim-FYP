@@ -14,6 +14,9 @@ export type Distance = Schemas['DistanceOut']
 export type Diagram = Schemas['DiagramOut']
 export type Betti = Schemas['BettiOut']
 export type Landscape = Schemas['LandscapeOut']
+export type Complex = Schemas['ComplexOut']
+export type Signal = Schemas['SignalOut']
+export type WindowSignal = Schemas['WindowSignalOut']
 export type Score = Schemas['ScoreOut']
 export type Transition = Schemas['TransitionOut']
 export type AnalysisStatus = Analysis['status']
@@ -85,6 +88,38 @@ export function getArtifact<K extends ArtifactKind>(
   }
   return calls[kind]() as Promise<Artifacts[K]>
 }
+
+/**
+ * A window's Vietoris-Rips complex at the scale ε: its edges, triangles, components and the loops
+ * alive there, each with one cycle of assets. The one read the service computes, from the stored
+ * distance matrix; 422 for a scale outside [0, 2], 409 for a skipped window.
+ */
+export const getComplex = (id: string, windowId: string, scale: number, options: RequestOptions = {}): Promise<Complex> =>
+  apiGet(`${BASE}/analyses/{analysis_id}/windows/{window_id}/complex`, {
+    path: { analysis_id: id, window_id: windowId },
+    query: { scale },
+    ...options,
+  })
+
+/**
+ * Every window's complexity, regime-shift score and flag at the scale ε, from the stored
+ * diagrams cut at ε (ADR 07 D11). Without a scale the service uses the analysis's default ε and
+ * says which it is (`default_scale`).
+ */
+export const getSignal = (id: string, scale: number | null, options: RequestOptions = {}): Promise<Signal> =>
+  apiGet(`${BASE}/analyses/{analysis_id}/signal`, {
+    path: { analysis_id: id },
+    query: scale === null ? {} : { scale },
+    ...options,
+  })
+
+/** A window's landscape of its diagram cut at ε (the stored one when ε is 2). */
+export const getLandscapeAt = (id: string, windowId: string, scale: number, options: RequestOptions = {}): Promise<Landscape> =>
+  apiGet(`${BASE}/analyses/{analysis_id}/windows/{window_id}/landscape`, {
+    path: { analysis_id: id, window_id: windowId },
+    query: { scale },
+    ...options,
+  })
 
 export const getScores = (id: string, options: RequestOptions = {}): Promise<Score[]> =>
   apiGet(`${BASE}/analyses/{analysis_id}/scores`, { path: { analysis_id: id }, ...options })

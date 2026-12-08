@@ -129,6 +129,23 @@ window without a distance has no `regime_transition` row.
 
 Reason: this is the mean plus two standard deviations rule of C-FR-14. The threshold uses only earlier distances, so a window is never compared with a threshold it helped to set.
 
+### D11 · Filtration scale ε and the regime-shift score (pre-registered, Lane C, 2026-12-08)
+
+Written before any result at a scale ε was computed (C-FR-24, DL-055). Nothing below is stored: the service computes it on read from the stored H1 diagrams, so the stored rows of D4 to D7 do not change and `TDA_CODE_VERSION` stays.
+
+**Truncation.** The user picks one scale ε in [0, 2] for a whole analysis. Persistent homology is that of the Rips filtration stopped at ε (Ripser's `thresh`), which equals the stored diagram cut at ε: a pair `(b, d)` with `b > ε` is dropped, and a pair with `b <= ε` becomes `(b, min(d, ε))`. A loop still alive at ε never dies in the stopped filtration; its death is taken as ε, the largest filtration value, for the landscape. At ε = 2 nothing changes, because every distance is at most 2. The landscape at ε, its norms, the complexity score and the transitions are then exactly D5, D6 and D7 applied to the cut diagrams.
+
+**Default ε.** For each analysed window with at least one H1 pair, take the birth of its most persistent pair (largest `d - b`, the first on a tie). The analysis's default ε is the median of these births, and 2.0 if no window has a pair. This looks ahead: the windows at the start of an analysis share an ε set partly by later windows. The study therefore reports every result at the default ε and at ε = 2, which looks at nothing outside its window.
+
+**Scores at ε.** The L1 score of D6, computed at ε, is shown as **topological complexity**. The validation study (C-FR-17) found that higher values go with *lower* volatility over the next 20 sessions, so its display level is inverted: `level(100 - score)`. The **regime-shift score** is new. For window i with a D7 distance `d_i` at ε, take the distances of the `M = ceil(252 / step)` windows before it. The null rules of D6 apply to them, with "non-skipped" read as "has a distance". Then `z = (d_i - mean) / sd(ddof=1)`, clipped to [-50, 50], and `score = 100 / (1 + exp(-z))`, with the D6 bands. The flags are D7's at ε. The regime-shift score is the page's headline TDA score.
+
+**Pre-registered test** (C-FR-17's study, the 40-name basket, 60 / 5, 2015 to 2026). It runs at the default ε and at ε = 2, and reports both whatever they show; no other ε enters the report.
+1. Primary: the Spearman partial correlation between the regime-shift score and the next 20 sessions' realised volatility of the equal-weight basket, controlling for the last 20 sessions' volatility, with a moving-block bootstrap 95% interval (blocks of 20, 2,000 resamples). It **supports** the score as a risk signal if the interval lies above zero, **contradicts** it if it lies below, and is **inconclusive** otherwise.
+2. Secondary: the event study of the C-FR-17 report for the regime-shift score, with each scorable stress period's mean percentile among runs of the same length. It is reported, not scored.
+3. The page labels any ε other than the default and 2 as exploratory: an ε chosen until a flag appears is not a result.
+
+Reason: a user-chosen ε has to reach the homology, the landscape and the score, or the slider decides nothing. Cutting the stored diagram is exact and costs milliseconds for a whole analysis, so no DEV load or migration is needed. The test is fixed before the data is seen because a parameter tuned on the data can show almost anything.
+
 ### D8 · Roles
 
 Starting an analysis needs `Capability.RUN_TDA` (analyst, quant, admin).

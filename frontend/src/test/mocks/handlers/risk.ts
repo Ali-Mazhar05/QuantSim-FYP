@@ -149,6 +149,77 @@ export const landscapes: Record<string, Schemas['LandscapeOut']> = {
   },
 }
 
+/** The analysis default ε: the median birth of each window's most persistent loop (ADR 07 D11). */
+export const DEFAULT_SCALE = 1.250082
+
+// Every window's results at four scales, computed once by qs_risk.domain.tda.scale.at_scale from
+// the diagrams above with the same convention as the scores (step 126, flag lookback 2) and pasted
+// in. At 2 nothing is cut, so the complexity and the flags are the stored scores and transitions.
+export const signals: Record<string, Schemas['WindowSignalOut'][]> = {
+  '1.250082': [
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000000", "window_end": "2025-03-26", "l1": null, "loops": null, "persistence": null, "complexity": null, "complexity_reason": "7 assets with a defined correlation, at least 8 needed", "landscape_distance": null, "threshold": null, "flagged": false, "shift": null, "shift_reason": "7 assets with a defined correlation, at least 8 needed"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000001", "window_end": "2025-04-02", "l1": 0.0, "loops": 0, "persistence": 0.0, "complexity": null, "complexity_reason": "insufficient history", "landscape_distance": null, "threshold": null, "flagged": false, "shift": null, "shift_reason": "the window before was skipped"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000002", "window_end": "2025-04-09", "l1": 0.0, "loops": 1, "persistence": 0.0, "complexity": null, "complexity_reason": "insufficient history", "landscape_distance": 0.0, "threshold": null, "flagged": false, "shift": null, "shift_reason": "insufficient history"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000003", "window_end": "2025-04-16", "l1": 0.0, "loops": 0, "persistence": 0.0, "complexity": null, "complexity_reason": "no variation in the trailing windows", "landscape_distance": 0.0, "threshold": null, "flagged": false, "shift": null, "shift_reason": "insufficient history"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000004", "window_end": "2025-04-23", "l1": 0.000519, "loops": 2, "persistence": 0.046285, "complexity": null, "complexity_reason": "no variation in the trailing windows", "landscape_distance": 0.002787, "threshold": 0.0, "flagged": true, "shift": null, "shift_reason": "no variation in the trailing windows"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000005", "window_end": "2025-04-30", "l1": 0.000119, "loops": 3, "persistence": 0.026967, "complexity": 40.5665, "complexity_reason": null, "landscape_distance": 0.002943, "threshold": 0.005334, "flagged": false, "shift": 68.702, "shift_reason": null},
+  ],
+  '1.3': [
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000000", "window_end": "2025-03-26", "l1": null, "loops": null, "persistence": null, "complexity": null, "complexity_reason": "7 assets with a defined correlation, at least 8 needed", "landscape_distance": null, "threshold": null, "flagged": false, "shift": null, "shift_reason": "7 assets with a defined correlation, at least 8 needed"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000001", "window_end": "2025-04-02", "l1": 0.0, "loops": 0, "persistence": 0.0, "complexity": null, "complexity_reason": "insufficient history", "landscape_distance": null, "threshold": null, "flagged": false, "shift": null, "shift_reason": "the window before was skipped"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000002", "window_end": "2025-04-09", "l1": 2e-06, "loops": 1, "persistence": 0.006364, "complexity": null, "complexity_reason": "insufficient history", "landscape_distance": 1.7e-05, "threshold": null, "flagged": false, "shift": null, "shift_reason": "insufficient history"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000003", "window_end": "2025-04-16", "l1": 3.5e-05, "loops": 1, "persistence": 0.011482, "complexity": 100.0, "complexity_reason": null, "landscape_distance": 0.000353, "threshold": null, "flagged": false, "shift": null, "shift_reason": "insufficient history"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000004", "window_end": "2025-04-23", "l1": 0.000519, "loops": 2, "persistence": 0.046285, "complexity": 100.0, "complexity_reason": null, "landscape_distance": 0.002809, "threshold": 0.000661, "flagged": true, "shift": 99.9984, "shift_reason": null},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000005", "window_end": "2025-04-30", "l1": 0.000119, "loops": 3, "persistence": 0.026967, "complexity": 38.6632, "complexity_reason": null, "landscape_distance": 0.002943, "threshold": 0.005054, "flagged": false, "shift": 68.656, "shift_reason": null},
+  ],
+  '2': [
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000000", "window_end": "2025-03-26", "l1": null, "loops": null, "persistence": null, "complexity": null, "complexity_reason": "7 assets with a defined correlation, at least 8 needed", "landscape_distance": null, "threshold": null, "flagged": false, "shift": null, "shift_reason": "7 assets with a defined correlation, at least 8 needed"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000001", "window_end": "2025-04-02", "l1": 5.1e-05, "loops": 1, "persistence": 0.015144, "complexity": null, "complexity_reason": "insufficient history", "landscape_distance": null, "threshold": null, "flagged": false, "shift": null, "shift_reason": "the window before was skipped"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000002", "window_end": "2025-04-09", "l1": 2e-06, "loops": 1, "persistence": 0.006364, "complexity": null, "complexity_reason": "insufficient history", "landscape_distance": 0.000428, "threshold": null, "flagged": false, "shift": null, "shift_reason": "insufficient history"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000003", "window_end": "2025-04-16", "l1": 0.00022, "loops": 2, "persistence": 0.041955, "complexity": 99.5994, "complexity_reason": null, "landscape_distance": 0.001274, "threshold": null, "flagged": false, "shift": null, "shift_reason": "insufficient history"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000004", "window_end": "2025-04-23", "l1": 0.000519, "loops": 2, "persistence": 0.046285, "complexity": 93.4028, "complexity_reason": null, "landscape_distance": 0.003064, "threshold": 0.002048, "flagged": true, "shift": 97.5805, "shift_reason": null},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000005", "window_end": "2025-04-30", "l1": 0.000119, "loops": 3, "persistence": 0.026967, "complexity": 23.4961, "complexity_reason": null, "landscape_distance": 0.002943, "threshold": 0.004701, "flagged": false, "shift": 64.8181, "shift_reason": null},
+  ],
+  '0.5': [
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000000", "window_end": "2025-03-26", "l1": null, "loops": null, "persistence": null, "complexity": null, "complexity_reason": "7 assets with a defined correlation, at least 8 needed", "landscape_distance": null, "threshold": null, "flagged": false, "shift": null, "shift_reason": "7 assets with a defined correlation, at least 8 needed"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000001", "window_end": "2025-04-02", "l1": 0.0, "loops": 0, "persistence": 0.0, "complexity": null, "complexity_reason": "insufficient history", "landscape_distance": null, "threshold": null, "flagged": false, "shift": null, "shift_reason": "the window before was skipped"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000002", "window_end": "2025-04-09", "l1": 0.0, "loops": 0, "persistence": 0.0, "complexity": null, "complexity_reason": "insufficient history", "landscape_distance": 0.0, "threshold": null, "flagged": false, "shift": null, "shift_reason": "insufficient history"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000003", "window_end": "2025-04-16", "l1": 0.0, "loops": 0, "persistence": 0.0, "complexity": null, "complexity_reason": "no variation in the trailing windows", "landscape_distance": 0.0, "threshold": null, "flagged": false, "shift": null, "shift_reason": "insufficient history"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000004", "window_end": "2025-04-23", "l1": 0.0, "loops": 0, "persistence": 0.0, "complexity": null, "complexity_reason": "no variation in the trailing windows", "landscape_distance": 0.0, "threshold": 0.0, "flagged": false, "shift": null, "shift_reason": "no variation in the trailing windows"},
+    {"window_id": "7d1a0c00-0000-4000-8000-000000000005", "window_end": "2025-04-30", "l1": 0.0, "loops": 0, "persistence": 0.0, "complexity": null, "complexity_reason": "no variation in the trailing windows", "landscape_distance": 0.0, "threshold": 0.0, "flagged": false, "shift": null, "shift_reason": "no variation in the trailing windows"},
+  ],
+}
+
+/** The signal at a scale (the default when none is given), or null if the fixture has none there. */
+export function signalAt(scale: number | null): Schemas['SignalOut'] | null {
+  const at = scale ?? DEFAULT_SCALE
+  const found = signals[String(at)]
+  if (!found) return null
+  const exploratory = Math.abs(at - DEFAULT_SCALE) > 1e-9 && Math.abs(at - 2) > 1e-9
+  return { analysis_id: ANALYSIS_ID, scale: at, default_scale: DEFAULT_SCALE, exploratory, windows: found }
+}
+
+const flat = (wid: string): Schemas['LandscapeOut'] => ({
+  window_id: wid,
+  grid: GRID,
+  levels: Array.from({ length: 5 }, () => GRID.map(() => 0)),
+  l1: 0,
+  l2: 0,
+})
+
+// Landscapes of the diagrams cut at a scale, as at_scale computed them. Every loop of window 5 dies
+// by 1.178438, so from 1.25 up its landscape is the stored one (to within 5e-6, the rounding of the
+// stored diagram); below every birth a landscape is flat.
+export const landscapesAt: Record<string, Schemas['LandscapeOut']> = {
+  [`${WINDOW_IDS[5]}@${DEFAULT_SCALE}`]: landscapes[WINDOW_IDS[5]],
+  [`${WINDOW_IDS[5]}@1.3`]: landscapes[WINDOW_IDS[5]],
+  [`${WINDOW_IDS[5]}@2`]: landscapes[WINDOW_IDS[5]],
+  [`${WINDOW_IDS[3]}@2`]: landscapes[WINDOW_IDS[3]],
+  [`${WINDOW_IDS[3]}@${DEFAULT_SCALE}`]: flat(WINDOW_IDS[3]),
+  [`${WINDOW_IDS[3]}@0.5`]: flat(WINDOW_IDS[3]),
+  [`${WINDOW_IDS[5]}@0.5`]: flat(WINDOW_IDS[5]),
+}
+
 const notFound = () => problem(404, 'No analysis has this id.', 'urn:quantsim:problem:not-found')
 const skipped = () => problem(409, 'The window was skipped and has no artifacts.', 'urn:quantsim:problem:conflict')
 
@@ -172,7 +243,21 @@ export const riskHandlers = [
   ),
   http.get(`${RISK}/tda/analyses/:id/windows/:wid/distance`, artifact(distances)),
   http.get(`${RISK}/tda/analyses/:id/windows/:wid/diagram`, artifact(diagrams)),
-  http.get(`${RISK}/tda/analyses/:id/windows/:wid/landscape`, artifact(landscapes)),
+  http.get(`${RISK}/tda/analyses/:id/windows/:wid/landscape`, (info) => {
+    const scale = new URL(info.request.url).searchParams.get('scale')
+    if (scale === null) return artifact(landscapes)(info)
+    if (info.params.id !== ANALYSIS_ID) return notFound()
+    const found = landscapesAt[`${info.params.wid as string}@${Number(scale)}`]
+    return found
+      ? HttpResponse.json(found)
+      : problem(404, `No landscape at ${scale} in the fixture.`, 'urn:quantsim:problem:not-found')
+  }),
+  http.get(`${RISK}/tda/analyses/:id/signal`, ({ params, request }) => {
+    if (params.id !== ANALYSIS_ID) return notFound()
+    const scale = new URL(request.url).searchParams.get('scale')
+    const found = signalAt(scale === null ? null : Number(scale))
+    return found ? HttpResponse.json(found) : problem(404, `No signal at ${scale} in the fixture.`, 'urn:quantsim:problem:not-found')
+  }),
   http.get(`${RISK}/tda/analyses/:id/scores`, ({ params }) => (params.id === ANALYSIS_ID ? HttpResponse.json(scores) : notFound())),
   http.get(`${RISK}/tda/analyses/:id/transitions`, ({ params }) =>
     params.id === ANALYSIS_ID ? HttpResponse.json(transitions) : notFound(),

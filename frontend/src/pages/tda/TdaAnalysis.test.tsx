@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useDemoStore } from '../../demo/demoState'
 import QueryProvider from '../../hooks/QueryProvider'
 import { clearSession } from '../../services/api/client'
+import type { Complex } from '../../services/api/risk'
 import { account } from '../../test/fakeBackend'
 import { MARKET, RISK, problem } from '../../test/mocks/handlers'
-import { ANALYSIS_ID, SYMBOLS, WINDOW_IDS, analysis, windows } from '../../test/mocks/handlers/risk'
+import { ANALYSIS_ID, DEFAULT_SCALE, SYMBOLS, WINDOW_IDS, analysis, signalAt, windows } from '../../test/mocks/handlers/risk'
 import { server, setupMockServer } from '../../test/mocks/server'
 import type { Role } from '../../types'
 import TdaAnalysis from './TdaAnalysis'
@@ -36,6 +37,51 @@ const storedBetti = http.get(BETTI, ({ params }) => {
   return HttpResponse.json({ window_id: wid, grid: GRID, ...row })
 })
 
+const COMPLEX = `${ONE}/windows/:wid/complex`
+
+// The complex at a scale ε (C-FR-23). The shared mock backend has no complex route either, so this
+// file serves the complexes the tests ask for, computed once by qs_risk.domain.tda.filtration
+// complex_at from the shared fixture's distance matrices: each analysed window at the birth of its
+// most persistent loop, windows 3 and 5 at the analysis default ε (1.250082), at 1.3 and at 0.5. The fixture rounds to 6 decimals,
+// which single precision can round up; stored rows hold single-precision values exactly, so these
+// were computed at each birth as single precision holds it. Any other scale is a 404, so a test
+// fails if the page reads a scale it should not.
+const COMPLEXES: Record<string, Omit<Complex, 'window_id' | 'symbols'>> = {
+  [`${WINDOW_IDS[1]}@1.305598`]: {"scale": 1.305598, "edges": [[0, 4], [0, 5], [0, 6], [1, 2], [1, 7], [2, 6], [2, 7], [3, 4], [3, 5], [4, 5], [4, 6], [5, 6], [5, 7]], "triangles": [[0, 4, 5], [0, 4, 6], [0, 5, 6], [1, 2, 7], [3, 4, 5], [4, 5, 6]], "components": 1, "loops": [{"birth": 1.305598, "death": 1.320742, "cycle": [6, 2, 7, 5]}]},
+  [`${WINDOW_IDS[2]}@1.250082`]: {"scale": 1.250082, "edges": [[0, 1], [0, 4], [1, 3], [1, 4], [1, 7], [2, 3], [2, 6], [2, 7], [3, 5], [3, 6], [4, 7], [5, 6], [5, 7], [6, 7]], "triangles": [[0, 1, 4], [1, 4, 7], [2, 3, 6], [2, 6, 7], [3, 5, 6], [5, 6, 7]], "components": 1, "loops": [{"birth": 1.250082, "death": 1.256446, "cycle": [3, 1, 7, 2]}]},
+  [`${WINDOW_IDS[3]}@1.322626`]: {"scale": 1.322626, "edges": [[0, 2], [0, 4], [0, 6], [1, 3], [1, 4], [1, 6], [2, 4], [2, 5], [2, 7], [3, 4], [3, 6], [4, 5], [4, 6], [6, 7]], "triangles": [[0, 2, 4], [0, 4, 6], [1, 3, 4], [1, 3, 6], [1, 4, 6], [2, 4, 5], [3, 4, 6]], "components": 1, "loops": [{"birth": 1.322626, "death": 1.3457, "cycle": [7, 2, 0, 6]}]},
+  [`${WINDOW_IDS[4]}@0.654357`]: {"scale": 0.654357, "edges": [[1, 2], [1, 6], [2, 5], [2, 6], [2, 7], [3, 5], [3, 7], [6, 7]], "triangles": [[1, 2, 6], [2, 6, 7]], "components": 3, "loops": [{"birth": 0.654357, "death": 0.700286, "cycle": [5, 2, 7, 3]}]},
+  [`${WINDOW_IDS[5]}@1.116482`]: {"scale": 1.116482, "edges": [[1, 4], [3, 5], [3, 7], [4, 5], [4, 7]], "triangles": [], "components": 4, "loops": [{"birth": 1.116482, "death": 1.13792, "cycle": [7, 3, 5, 4]}]},
+  [`${WINDOW_IDS[5]}@1.3`]: {"scale": 1.3, "edges": [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [0, 7], [1, 2], [1, 3], [1, 4], [1, 5], [1, 7], [2, 3], [2, 4], [2, 5], [2, 7], [3, 4], [3, 5], [3, 6], [3, 7], [4, 5], [4, 7], [5, 6], [5, 7], [6, 7]], "triangles": [[0, 1, 2], [0, 1, 3], [0, 1, 4], [0, 1, 5], [0, 1, 7], [0, 2, 3], [0, 2, 4], [0, 2, 5], [0, 2, 7], [0, 3, 4], [0, 3, 5], [0, 3, 6], [0, 3, 7], [0, 4, 5], [0, 4, 7], [0, 5, 6], [0, 5, 7], [0, 6, 7], [1, 2, 3], [1, 2, 4], [1, 2, 5], [1, 2, 7], [1, 3, 4], [1, 3, 5], [1, 3, 7], [1, 4, 5], [1, 4, 7], [1, 5, 7], [2, 3, 4], [2, 3, 5], [2, 3, 7], [2, 4, 5], [2, 4, 7], [2, 5, 7], [3, 4, 5], [3, 4, 7], [3, 5, 6], [3, 5, 7], [3, 6, 7], [4, 5, 7], [5, 6, 7]], "components": 1, "loops": []},
+  [`${WINDOW_IDS[5]}@1.250082`]: {"scale": 1.250082, "edges": [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [0, 7], [1, 2], [1, 4], [1, 5], [1, 7], [2, 3], [2, 5], [3, 4], [3, 5], [3, 6], [3, 7], [4, 5], [4, 7], [5, 6], [5, 7], [6, 7]], "triangles": [[0, 1, 2], [0, 1, 4], [0, 1, 5], [0, 1, 7], [0, 2, 3], [0, 2, 5], [0, 3, 4], [0, 3, 5], [0, 3, 6], [0, 3, 7], [0, 4, 5], [0, 4, 7], [0, 5, 6], [0, 5, 7], [0, 6, 7], [1, 2, 5], [1, 4, 5], [1, 4, 7], [1, 5, 7], [2, 3, 5], [3, 4, 5], [3, 4, 7], [3, 5, 6], [3, 5, 7], [3, 6, 7], [4, 5, 7], [5, 6, 7]], "components": 1, "loops": []},
+  [`${WINDOW_IDS[3]}@1.250082`]: {"scale": 1.250082, "edges": [[1, 6], [2, 5], [3, 4], [3, 6], [4, 5]], "triangles": [], "components": 3, "loops": []},
+  [`${WINDOW_IDS[5]}@0.5`]: {"scale": 0.5, "edges": [], "triangles": [], "components": 8, "loops": []},
+  [`${WINDOW_IDS[3]}@0.5`]: {"scale": 0.5, "edges": [], "triangles": [], "components": 8, "loops": []},
+  [`${WINDOW_IDS[3]}@1.3`]: {"scale": 1.3, "edges": [[0, 2], [0, 6], [1, 3], [1, 4], [1, 6], [2, 4], [2, 5], [3, 4], [3, 6], [4, 5], [6, 7]], "triangles": [[1, 3, 4], [1, 3, 6], [2, 4, 5]], "components": 1, "loops": [{"birth": 1.288518, "death": 1.307399, "cycle": [6, 0, 2, 5, 4, 1]}]},
+}
+const complexRequests: string[] = []
+const storedComplex = http.get(COMPLEX, ({ params, request }) => {
+  const wid = params.wid as string
+  const key = `${wid}@${Number(new URL(request.url).searchParams.get('scale'))}`
+  complexRequests.push(key)
+  const found = COMPLEXES[key]
+  const symbols = windows.find((w) => w.id === wid)?.symbols ?? SYMBOLS
+  return found
+    ? HttpResponse.json({ window_id: wid, symbols, ...found })
+    : problem(404, `No complex in this test for ${key}.`, 'urn:quantsim:problem:not-found')
+})
+
+// The signal at ε (C-FR-24), served from the shared fixture's at_scale results; the scales read are
+// recorded so a test can tell which ε the page asked for ('default' when none was sent).
+const SIGNAL = `${ONE}/signal`
+const signalRequests: string[] = []
+const storedSignal = http.get(SIGNAL, ({ request }) => {
+  const scale = new URL(request.url).searchParams.get('scale')
+  signalRequests.push(scale ?? 'default')
+  const found = signalAt(scale === null ? null : Number(scale))
+  return found ? HttpResponse.json(found) : problem(404, `No signal at ${scale} in this test.`, 'urn:quantsim:problem:not-found')
+})
+
 function renderPage(role: Role = 'Analyst') {
   useDemoStore.getState().startSession(account(role))
   return render(
@@ -52,9 +98,14 @@ function renderPage(role: Role = 'Analyst') {
 beforeEach(() => {
   clearSession()
   bettiRequests.length = 0
-  server.use(storedBetti)
+  complexRequests.length = 0
+  signalRequests.length = 0
+  server.use(storedBetti, storedComplex, storedSignal)
 })
-afterEach(() => useDemoStore.getState().logout())
+afterEach(() => {
+  useDemoStore.getState().logout()
+  useDemoStore.getState().resetDemo()
+})
 
 /** One analysis in the list and behind its id, with the given changes. */
 function serve(over: Partial<typeof analysis>, windowRows = windows) {
@@ -248,10 +299,10 @@ describe('TDA page roles and stages', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next: Distance Matrix' }))
     expect(await screen.findAllByText('1.19')).not.toHaveLength(0)
 
-    // Stage 4: the threshold starts at the birth of the most persistent loop, 1.116482
+    // Stage 4: ε starts at the analysis default, the median birth of the windows' most persistent loops
     await userEvent.click(screen.getByRole('button', { name: 'Build Complex' }))
-    expect(await screen.findByTestId('threshold-default')).toHaveTextContent('Starts at 1.116')
-    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.12')
+    expect(await screen.findByTestId('threshold-default')).toHaveTextContent('The analysis default, 1.250')
+    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.25')
     const slider = screen.getByRole('slider')
     expect(slider).toHaveAttribute('max', '2')
 
@@ -261,16 +312,18 @@ describe('TDA page roles and stages', () => {
       '7 components (H0) and 3 loops (H1), plus 1 component that never dies',
     )
 
-    // Stage 6: the stored norms of window 5
+    // Stage 6: window 5's landscape at ε; its loops all die by 1.178438, so it is the stored one
     await userEvent.click(screen.getByRole('button', { name: 'Generate Persistence Landscape' }))
     expect(await screen.findByTestId('landscape-norms')).toHaveTextContent('L1 0.000119 · L2 0.000945')
 
-    // Stage 7: the stored score, and the latest flagged window (#4, 2025-04-23) on the timeline
+    // Stage 7: the regime-shift score at ε, the complexity read inverted, and the latest flagged
+    // window (#4, 2025-04-23) on the timeline
     await userEvent.click(screen.getByRole('button', { name: 'View Topology Signal' }))
-    expect(await screen.findByTestId('score')).toHaveTextContent('23.5')
-    expect(screen.getByTestId('flag-sentence')).toHaveTextContent('This window is not flagged as a regime transition')
+    expect(await screen.findByTestId('score')).toHaveTextContent('68.7')
+    expect(screen.getByTestId('flag-sentence')).toHaveTextContent('This window is not flagged as a regime shift at this ε')
+    expect(screen.getByTestId('complexity')).toHaveTextContent('40.6')
     // ShiftTimeline draws its label as "↑ {label}"
-    expect(screen.getByText(/Topology shift 2025-04-23/)).toBeInTheDocument()
+    expect(screen.getByText(/Regime shift 2025-04-23/)).toBeInTheDocument()
   })
 
   it('a window without a score shows the reason and no badge', async () => {
@@ -278,7 +331,9 @@ describe('TDA page roles and stages', () => {
     await screen.findByTestId('basket')
     await userEvent.selectOptions(screen.getByLabelText('Window'), WINDOW_IDS[2])
     await openStage(6)
-    expect(await screen.findByTestId('score-reason')).toHaveTextContent('No score for this window: insufficient history')
+    expect(await screen.findByTestId('score-reason')).toHaveTextContent(
+      'No regime-shift score for this window: insufficient history',
+    )
     expect(screen.queryByTestId('score')).not.toBeInTheDocument()
   })
 })
@@ -376,5 +431,253 @@ describe('TDA page Betti curves (stage 5)', () => {
     const section = await openHomology()
     expect(await within(section).findByTestId('forbidden')).toBeInTheDocument()
     expect(within(section).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+})
+
+describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
+  const W3 = WINDOW_IDS[3]
+  const W5 = WINDOW_IDS[5]
+
+  async function openAt(stage: number) {
+    renderPage()
+    await screen.findByTestId('basket')
+    await openStage(stage)
+  }
+
+  /** Move ε and wait for the service to be asked at it. */
+  async function moveTo(value: string) {
+    fireEvent.change(screen.getByRole('slider'), { target: { value } })
+    await waitFor(() => expect(signalRequests).toContain(String(Number(value))))
+  }
+
+  it('the complex stage draws the complex the service computed at the analysis default ε', async () => {
+    await openAt(3)
+    expect(await screen.findByTestId('complex-summary')).toHaveTextContent(
+      'At ε = 1.250: 22 edges, 27 filled triangles, 1 component (β0) and 0 loops (β1).',
+    )
+    expect(screen.getByTestId('threshold-default')).toHaveTextContent(
+      "The analysis default, 1.250: the median birth of each window's most persistent loop (H1).",
+    )
+    expect(screen.getByTestId('no-loop')).toBeInTheDocument()
+    expect(screen.queryByTestId('exploratory')).not.toBeInTheDocument()
+    expect(complexRequests).toEqual([`${W5}@${DEFAULT_SCALE}`])
+    expect(signalRequests).toEqual(['default'])
+  })
+
+  it('the default ε is the analysis\'s, so it stays the same when the window changes', async () => {
+    await openAt(3)
+    await screen.findByTestId('complex-summary')
+    await userEvent.selectOptions(screen.getByLabelText('Window'), W3)
+    expect(await screen.findByText(/At ε = 1.250: 5 edges, 0 filled triangles, 3 components/)).toBeInTheDocument()
+    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.25')
+    expect(complexRequests).toEqual([`${W5}@${DEFAULT_SCALE}`, `${W3}@${DEFAULT_SCALE}`])
+  })
+
+  it('a moved ε is used for every window, is marked exploratory, and goes back to the default', async () => {
+    await openAt(3)
+    await screen.findByTestId('complex-summary')
+    await moveTo('1.3')
+    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.30')
+    expect(await screen.findByText(/At ε = 1.300: 25 edges, 41 filled triangles, 1 component \(β0\) and 0 loops/)).toBeInTheDocument()
+    expect(screen.getByTestId('threshold-default')).toHaveTextContent(
+      'Set by you for every window of this analysis. The analysis default is 1.250',
+    )
+    expect(await screen.findByTestId('exploratory')).toBeInTheDocument()
+    expect(useDemoStore.getState().tdaChoice).toEqual({ analysisId: null, scale: 1.3 })
+
+    await userEvent.selectOptions(screen.getByLabelText('Window'), W3)
+    expect(await screen.findByText(/At ε = 1.300: 11 edges, 3 filled triangles/)).toBeInTheDocument()
+    expect(screen.getByTestId('loop-list')).toHaveTextContent('XOM → AAPL → NVDA → JPM → GOOGL → MSFT → XOM')
+    expect(complexRequests).toEqual([`${W5}@${DEFAULT_SCALE}`, `${W5}@1.3`, `${W3}@1.3`])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Use the analysis default' }))
+    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.25')
+    expect(await screen.findByText(/At ε = 1.250: 5 edges/)).toBeInTheDocument()
+    expect(screen.queryByTestId('exploratory')).not.toBeInTheDocument()
+  })
+
+  it('ε = 2 cuts nothing and is not exploratory', async () => {
+    await openAt(6)
+    await userEvent.click(await screen.findByRole('button', { name: 'Use ε = 2 (nothing cut)' }))
+    await waitFor(() => expect(screen.getByTestId('score')).toHaveTextContent('64.8'))
+    expect(screen.getByTestId('complexity')).toHaveTextContent('23.5')
+    expect(screen.queryByTestId('exploratory')).not.toBeInTheDocument()
+  })
+
+  it('the homology stage draws the diagram of the filtration stopped at ε', async () => {
+    await openAt(4)
+    // at the default every loop of window 5 is born and has died
+    expect(await screen.findByTestId('homology-at-epsilon')).toHaveTextContent(
+      'Stopped at ε = 1.250: 3 loops are born, 0 still alive there; 0 loops are born after ε and not reached.',
+    )
+    expect(screen.getByTestId('diagram-epsilon')).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-alive="true"]')).toHaveLength(0)
+    expect(await screen.findByTestId('betti-epsilon')).toBeInTheDocument()
+
+    // below every birth: no loop is reached, and the 7 finite components are still alive
+    await moveTo('0.5')
+    expect(screen.getByTestId('homology-at-epsilon')).toHaveTextContent(
+      'Stopped at ε = 0.500: 0 loops are born, 0 still alive there; 3 loops are born after ε and not reached.',
+    )
+    expect(document.querySelectorAll('[data-state="unborn"]')).toHaveLength(3)
+    expect(document.querySelectorAll('[data-alive="true"]')).toHaveLength(7)
+    expect(await screen.findByText(/At ε = 0.500: 0 edges, 0 filled triangles, 8 components/)).toBeInTheDocument()
+  })
+
+  it('the landscape stage reads the landscape at ε, and says so when it is flat', async () => {
+    await openAt(5)
+    expect(await screen.findByTestId('landscape-marker')).toHaveTextContent('ε = 1.25')
+    expect(screen.getByTestId('landscape-norms')).toHaveTextContent('L1 0.000119 · L2 0.000945')
+    await moveTo('0.5')
+    expect(await screen.findByTestId('landscape-empty')).toHaveTextContent(
+      'Flat: no loop of this window is born by ε = 0.500, so every level of its landscape is zero.',
+    )
+    // the landscape stage draws no complex, so moving ε there reads none
+    expect(complexRequests.filter((key) => key.endsWith('@0.5'))).toEqual([])
+  })
+
+  it('the signal stage scores every window at ε and marks the flagged ones', async () => {
+    await openAt(6)
+    expect(await screen.findByTestId('score')).toHaveTextContent('68.7')
+    expect(screen.getByRole('option', { name: /#4 .* · shift flagged/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /#5 · 2025-02-06 to 2025-04-30$/ })).toBeInTheDocument()
+
+    await moveTo('0.5')
+    expect(await screen.findByTestId('score-reason')).toHaveTextContent(
+      'No regime-shift score for this window: no variation in the trailing windows',
+    )
+    expect(screen.getByTestId('no-transition')).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /shift flagged/ })).not.toBeInTheDocument()
+  })
+
+  it('the signal stage publishes its result for the risk pages, and follows ε', async () => {
+    await openAt(6)
+    await screen.findByTestId('score')
+    await waitFor(() =>
+      expect(useDemoStore.getState().tdaResult).toEqual({
+        analysisId: ANALYSIS_ID,
+        scale: DEFAULT_SCALE,
+        exploratory: false,
+        windowEnd: '2025-04-30',
+        score: 68.702,
+        reason: null,
+        flaggedAt: '2025-04-23',
+        flaggedCount: 1,
+        windowLength: 60,
+        analysisLabel: '8 names, 2025-01-02 to 2025-04-30',
+        completedAt: '2026-12-04T10:00:03Z',
+        loops: 3,
+        loopsBefore: 2,
+        distance: 0.002943,
+        threshold: 0.005334,
+      }),
+    )
+    await moveTo('0.5')
+    await waitFor(() =>
+      expect(useDemoStore.getState().tdaResult).toMatchObject({
+        scale: 0.5,
+        exploratory: true,
+        score: null,
+        reason: 'no variation in the trailing windows',
+        flaggedAt: null,
+      }),
+    )
+  })
+
+  it('the homology stage lists every loop of the window and draws one at its own birth', async () => {
+    await openAt(4)
+    const table = await screen.findByTestId('loop-table')
+    const rows = within(table).getAllByTestId('loop-row')
+    expect(rows).toHaveLength(3)
+    // at the default 1.250 every loop of window 5 is born and filled in
+    expect(rows[0]).toHaveTextContent('Loop 11.1161.138born and filled in by ε')
+    await userEvent.click(within(rows[0]).getByRole('button', { name: 'Show loop 1' }))
+    const view = await screen.findByTestId('loop-view')
+    expect(view).toHaveTextContent('Loop 1 drawn in the complex at its own birth, 1.116')
+    expect(await within(view).findByTestId('loop-list')).toHaveTextContent('SPY → AMZN → JPM → GOOGL → SPY')
+    expect(complexRequests).toContain(`${W5}@1.116482`)
+    // the analysis ε is unchanged
+    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.25')
+    expect(useDemoStore.getState().tdaChoice.scale).toBeNull()
+  })
+
+  it('a window with no loop says so and offers the nearest window with loops at ε', async () => {
+    server.use(
+      http.get(`${ONE}/windows/:wid/diagram`, ({ params }) =>
+        HttpResponse.json({ window_id: params.wid, h0: [[0, 0.9]], h1: [], h0_essential: 1 }),
+      ),
+    )
+    await openAt(4)
+    expect(await screen.findByTestId('no-h1')).toHaveTextContent('No loop forms in this window at any scale')
+    // window 5 itself has loops born by the default ε in the signal, so no jump is offered
+    expect(screen.queryByRole('button', { name: /^Go to window/ })).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Window'), WINDOW_IDS[3])
+    await userEvent.click(await screen.findByRole('button', { name: 'Go to window #2, which has loops at this ε' }))
+    expect(screen.getByLabelText('Window')).toHaveValue(WINDOW_IDS[2])
+  })
+
+  it('the signal stage explains the score by what changed in the loops', async () => {
+    await openAt(6)
+    const changed = await screen.findByTestId('what-changed')
+    expect(changed).toHaveTextContent('Loops born by ε2 → 3')
+    expect(changed).toHaveTextContent('Their total persistence0.04628 → 0.02697')
+    expect(changed).toHaveTextContent('Landscape distance0.002943 (flag threshold 0.005334)')
+    expect(screen.getByTestId('what-changed-reading')).toHaveTextContent(
+      'The loop structure moved less than the flag threshold, so no regime shift is flagged here. Against the trailing year of window-to-window moves, this one scores 68.7 / 100',
+    )
+
+    // at 1.3 the flagged window #4: one loop became two and the landscape moved past the threshold
+    await moveTo('1.3')
+    await userEvent.click(await screen.findByRole('button', { name: 'Show the flagged window #4' }))
+    await waitFor(() => expect(screen.getByTestId('what-changed')).toHaveTextContent('Loops born by ε1 → 2'))
+    expect(screen.getByTestId('what-changed-reading')).toHaveTextContent(
+      'The loop structure moved past the flag threshold, so this window is flagged as a regime shift: the way these assets move together reorganised between the windows ending 2025-04-16 and 2025-04-23.',
+    )
+    expect(screen.getByTestId('score')).toHaveTextContent('100.0')
+  })
+
+  it('the signal stage charts every window at ε, marks the flagged ones, and selects one on click', async () => {
+    await openAt(6)
+    const chart = await screen.findByTestId('shift-chart')
+    expect(within(chart).getAllByTestId('shift-window')).toHaveLength(6)
+    expect(within(chart).getAllByTestId('shift-flag')).toHaveLength(1)
+    const columns = within(chart).getAllByTestId('shift-window')
+    expect(columns[4].querySelector('title')).toHaveTextContent(
+      'Window ending 2025-04-23: regime shift no score (no variation in the trailing windows); 2 loops born by ε; flagged as a regime shift',
+    )
+    fireEvent.click(columns[3])
+    expect(screen.getByLabelText('Window')).toHaveValue(WINDOW_IDS[3])
+  })
+
+  it('publishes nothing before the signal stage is reached', async () => {
+    await openAt(5)
+    await screen.findByTestId('landscape-norms')
+    expect(useDemoStore.getState().tdaResult).toBeNull()
+  })
+
+  it('error: shows the message and draws the complex after a retry', async () => {
+    let calls = 0
+    server.use(
+      http.get(COMPLEX, ({ params }) => {
+        calls += 1
+        return calls === 1
+          ? problem(503, 'The risk service is unavailable.')
+          : HttpResponse.json({ window_id: params.wid, symbols: SYMBOLS, ...COMPLEXES[`${W5}@${DEFAULT_SCALE}`] })
+      }),
+    )
+    await openAt(3)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByTestId('complex-summary')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('reads no complex for a skipped window, though ε stays settable for the analysis', async () => {
+    renderPage()
+    await screen.findByTestId('basket')
+    await userEvent.selectOptions(screen.getByLabelText('Window'), WINDOW_IDS[0])
+    await openStage(4)
+    expect(await screen.findByTestId('scale-slider')).toBeInTheDocument()
+    expect(complexRequests).toEqual([])
   })
 })
