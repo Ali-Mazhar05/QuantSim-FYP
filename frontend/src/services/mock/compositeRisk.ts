@@ -80,11 +80,13 @@ export function buildCompositeRisk(
   const interpretation = [
     LEAD_INTERPRETATION[level],
     ...modules.map((k) =>
-      registry[k].score < QUIET_BELOW
-        ? QUIET_INTERPRETATION[k]
-        : k === leadingKey && modules.length > 1
-          ? MODULE_INTERPRETATION[k].leading
-          : MODULE_INTERPRETATION[k].supporting,
+      registry[k].summary !== undefined
+        ? registry[k].summary
+        : registry[k].score < QUIET_BELOW
+          ? QUIET_INTERPRETATION[k]
+          : k === leadingKey && modules.length > 1
+            ? MODULE_INTERPRETATION[k].leading
+            : MODULE_INTERPRETATION[k].supporting,
     ),
   ]
   if (modules.length === 1 && unscored.length === 0) {

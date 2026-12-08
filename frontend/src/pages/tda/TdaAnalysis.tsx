@@ -42,6 +42,7 @@ import { RISK_MODULES } from '../../services/mock/riskModules'
 import BettiCurves from './BettiCurves'
 import TdaPipelineNav from './TdaPipelineNav'
 import TdaStartForm from './TdaStartForm'
+import ShiftChart from './ShiftChart'
 import { Failure, Loading } from './tdaStates'
 
 const STAGES = [
@@ -180,6 +181,65 @@ function ScaleSlider({
   )
 }
 
+/**
+ * How the loops (H1) of the window shown changed from the window before, as the service computed
+ * them at ε: the count and total persistence of the loops born by ε, the landscape distance and the
+ * flag threshold. It reads the service's flag; it compares nothing itself (C-FR-16).
+ */
+function WhatChanged({ ws, before }: { ws: WindowSignal | null; before: WindowSignal | null }) {
+  if (!ws || ws.loops === null) return null
+  const heading = (
+    <h4 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+      What changed in the loops (H1)
+    </h4>
+  )
+  if (!before || before.loops === null || ws.landscape_distance === null) {
+    return (
+      <div className="border-t border-[var(--color-border)] pt-3" data-testid="what-changed">
+        {heading}
+        <p className="text-sm text-[var(--color-text-secondary)]">
+          There is no analysed window just before this one, so there is nothing to compare its loops with.
+        </p>
+      </div>
+    )
+  }
+  const rows = [
+    { label: 'Loops born by ε', from: String(before.loops), to: String(ws.loops) },
+    { label: 'Their total persistence', from: norm(before.persistence ?? 0), to: norm(ws.persistence ?? 0) },
+  ]
+  return (
+    <div className="border-t border-[var(--color-border)] pt-3" data-testid="what-changed">
+      {heading}
+      <dl className="grid gap-1.5 text-sm sm:grid-cols-[auto_1fr]">
+        {rows.map((r) => (
+          <div key={r.label} className="contents">
+            <dt className="text-[var(--color-text-muted)]">{r.label}</dt>
+            <dd className="mono text-[var(--color-text-primary)]">
+              {r.from} → {r.to} <span className="text-xs text-[var(--color-text-muted)]">(window ending {before.window_end} → {ws.window_end})</span>
+            </dd>
+          </div>
+        ))}
+        <dt className="text-[var(--color-text-muted)]">Landscape distance</dt>
+        <dd className="mono text-[var(--color-text-primary)]">
+          {norm(ws.landscape_distance)}{' '}
+          <span className="text-xs text-[var(--color-text-muted)]">
+            {ws.threshold === null ? '(no flag threshold yet: fewer than 52 earlier distances)' : `(flag threshold ${norm(ws.threshold)})`}
+          </span>
+        </dd>
+      </dl>
+      <p className="mt-2 text-sm text-[var(--color-text-secondary)]" data-testid="what-changed-reading">
+        {ws.flagged
+          ? `The loop structure moved past the flag threshold, so this window is flagged as a regime shift: the way these assets move together reorganised between the windows ending ${before.window_end} and ${ws.window_end}.`
+          : ws.threshold === null
+            ? 'There are too few earlier windows for a flag threshold yet, so this move is not judged.'
+            : 'The loop structure moved less than the flag threshold, so no regime shift is flagged here.'}
+        {ws.shift !== null &&
+          ` Against the trailing year of window-to-window moves, this one scores ${ws.shift.toFixed(1)} / 100, where 50 is a typical move.`}
+      </p>
+    </div>
+  )
+}
+
 /** The complex the service computed at ε: the network, its counts and every loop alive there. */
 function ComplexView({ complex, distance }: { complex: Complex; distance: Distance }) {
   const n = complex.symbols.length
@@ -237,6 +297,8 @@ export default function TdaAnalysis() {
   const [active, setActive] = useState(0)
   const [unlocked, setUnlocked] = useState(complete ? STAGES.length - 1 : 0)
   const [chosenWindow, setChosenWindow] = useState<string | null>(null)
+  // A loop of the window shown, drawn in the complex at its own birth; the analysis ε is unchanged.
+  const [shownLoop, setShownLoop] = useState<{ windowId: string; index: number } | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   // The analysis and its ε live in the demo store, so the risk pages read the same choice. The
   // scale is null until the user moves the slider: the analysis default is then used.
@@ -278,6 +340,8 @@ export default function TdaAnalysis() {
     settledScale ?? 0,
     analysed && settledScale !== null && (active === 3 || active === 4),
   )
+  const loopPair = shownLoop && shownLoop.windowId === tw?.id ? diagram.data?.h1[shownLoop.index] : undefined
+  const loopComplex = useComplex(analysisId, tw?.id, loopPair?.[0] ?? 0, analysed && loopPair !== undefined && active === 4)
   const landscape = useLandscapeAt(analysisId, tw?.id, settledScale ?? SCALE_MAX, analysed && settledScale !== null && active === 5)
   const slider =
     signalRead.error ? (
@@ -312,6 +376,18 @@ export default function TdaAnalysis() {
   const flaggedIds = new Set(signalWindows.filter((w) => w.flagged).map((w) => w.window_id))
   // The latest flag up to the window shown: what the risk pages report as the shift detected.
   const latestFlag = tw ? signalWindows.filter((w) => w.flagged && w.window_end <= tw.end).at(-1) : undefined
+  const at = ws ? signalWindows.indexOf(ws) : -1
+  // The window before, the one the landscape distance compares with.
+  const before = at > 0 ? signalWindows[at - 1] : null
+  // The analysed window nearest the one shown that has a loop born by ε, for a window with none.
+  const nearestWithLoops =
+    at < 0
+      ? undefined
+      : signalWindows
+          .map((w, i) => ({ w, d: Math.abs(i - at) }))
+          .filter(({ w }) => (w.loops ?? 0) > 0)
+          .sort((a, b) => a.d - b.d)[0]?.w
+  const windowSeq = (id: string) => windows.find((w) => w.id === id)?.seq
 
   // Once the signal stage is reached, the risk pages show this window's result at ε (DL-055).
   const result: TdaResult | null =
@@ -324,7 +400,14 @@ export default function TdaAnalysis() {
           score: ws.shift,
           reason: ws.shift_reason,
           flaggedAt: latestFlag?.window_end ?? null,
+          flaggedCount: flaggedIds.size,
           windowLength: analysis.window_length,
+          analysisLabel: `${analysis.symbols?.length ?? analysis.instrument_ids.length} names, ${analysis.start} to ${analysis.end}`,
+          completedAt: analysis.finished_at ?? analysis.created_at,
+          loops: ws.loops,
+          loopsBefore: before?.loops ?? null,
+          distance: ws.landscape_distance,
+          threshold: ws.threshold,
         }
       : null
   const resultKey = result && JSON.stringify(result)
@@ -629,6 +712,78 @@ export default function TdaAnalysis() {
                             </div>
                           </div>
                         )}
+                        {!tw.skipped_reason && diagram.data && diagram.data.window_id === tw.id && (
+                          <div className="mt-5" data-testid="loop-table">
+                            <h4 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+                              Loops (H1) in this window
+                            </h4>
+                            {diagram.data.h1.length === 0 ? (
+                              <div className="flex flex-col items-start gap-2" data-testid="no-h1">
+                                <p className="text-sm text-[var(--color-text-secondary)]">
+                                  No loop forms in this window at any scale, so its diagram has only components (H0) and its
+                                  landscape is flat. A loop is a ring of assets each tied to the next but not all to one
+                                  another; this window's assets never form one before they all join up.
+                                </p>
+                                {nearestWithLoops && nearestWithLoops.window_id !== tw.id && (
+                                  <Button variant="secondary" size="sm" onClick={() => setChosenWindow(nearestWithLoops.window_id)}>
+                                    Go to window #{windowSeq(nearestWithLoops.window_id)}, which has loops at this ε
+                                  </Button>
+                                )}
+                              </div>
+                            ) : (
+                              <table className="w-full text-left text-xs">
+                                <thead className="text-[var(--color-text-muted)]">
+                                  <tr>
+                                    <th className="py-1.5 pr-3 font-medium">Loop</th>
+                                    <th className="py-1.5 pr-3 font-medium">Born at</th>
+                                    <th className="py-1.5 pr-3 font-medium">Filled in at</th>
+                                    <th className="py-1.5 pr-3 font-medium">At ε</th>
+                                    <th className="py-1.5 font-medium" />
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {diagram.data.h1.map(([birth, death], i) => (
+                                    <tr key={`${birth}-${death}-${i}`} className="border-t border-[var(--color-border)]" data-testid="loop-row">
+                                      <td className="py-1.5 pr-3 text-[var(--color-risk-high)]">Loop {i + 1}</td>
+                                      <td className="mono py-1.5 pr-3">{birth.toFixed(3)}</td>
+                                      <td className="mono py-1.5 pr-3">{death.toFixed(3)}</td>
+                                      <td className="py-1.5 pr-3 text-[var(--color-text-secondary)]">
+                                        {scale === null
+                                          ? '—'
+                                          : birth > scale
+                                            ? 'born after ε, not reached'
+                                            : death > scale
+                                              ? 'alive at ε'
+                                              : 'born and filled in by ε'}
+                                      </td>
+                                      <td className="py-1.5 text-right">
+                                        <Button variant="secondary" size="sm" onClick={() => setShownLoop({ windowId: tw.id, index: i })}>
+                                          Show loop {i + 1}
+                                        </Button>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            )}
+                            {loopPair && (
+                              <div className="mt-3 rounded border border-[var(--color-border)] p-3" data-testid="loop-view">
+                                <p className="mb-2 text-xs text-[var(--color-text-muted)]">
+                                  Loop {(shownLoop?.index ?? 0) + 1} drawn in the complex at its own birth, {loopPair[0].toFixed(3)},
+                                  where it first appears; it is filled in at {loopPair[1].toFixed(3)}. The analysis ε stays at{' '}
+                                  {(scale ?? 0).toFixed(3)}.
+                                </p>
+                                {loopComplex.error ? (
+                                  <Failure error={loopComplex.error} onRetry={loopComplex.retry} />
+                                ) : !loopComplex.data || !distance.data ? (
+                                  <Loading what="the loop" />
+                                ) : (
+                                  <ComplexView complex={loopComplex.data} distance={distance.data} />
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
                         {!tw.skipped_reason && (
                           <div className="mt-5" data-testid="betti-section">
                             <h4 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
@@ -799,6 +954,17 @@ export default function TdaAnalysis() {
                                   </span>
                                 )}
                               </div>
+                              <WhatChanged ws={ws} before={before} />
+                              <div className="mt-4">
+                                <h4 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+                                  Every window at ε
+                                </h4>
+                                <ShiftChart windows={signalWindows} selected={tw.id} onSelect={setChosenWindow} />
+                                <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                                  As the risk service computed them at ε. Each triangle is a window flagged as a regime shift;
+                                  the dashed line is the window shown. Click a window to show it.
+                                </p>
+                              </div>
                               {latestFlag ? (
                                 <div className="mt-4">
                                   <ShiftTimeline
@@ -810,6 +976,11 @@ export default function TdaAnalysis() {
                                     analysis start ({analysis.start}) and end ({analysis.end}).{' '}
                                     {count(flaggedIds.size, 'window is', 'windows are')} flagged in all.
                                   </p>
+                                  {latestFlag.window_id !== tw.id && (
+                                    <Button variant="secondary" size="sm" onClick={() => setChosenWindow(latestFlag.window_id)}>
+                                      Show the flagged window #{windowSeq(latestFlag.window_id)}
+                                    </Button>
+                                  )}
                                 </div>
                               ) : (
                                 <p className="mt-4 text-sm text-[var(--color-text-secondary)]" data-testid="no-transition">
