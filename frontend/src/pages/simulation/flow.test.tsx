@@ -212,6 +212,21 @@ describe('Configure page', () => {
     expect(fitted).toBe(0)
   })
 
+  it('shows the calibration summary of the instrument picked', async () => {
+    server.use(
+      http.get(`${SIMULATION}/calibrations`, () =>
+        HttpResponse.json({
+          items: [succeeded('stored-0', env.instrument_ids[0], { window_start: env.start_date, window_end: env.end_date })],
+          next_cursor: null,
+        }),
+      ),
+    )
+    renderAt('/simulation/configure')
+    expect(await screen.findByText('Fitted')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByTestId('calibration-instrument'), env.instrument_ids[1])
+    expect(screen.getByText('Fitted when the run starts')).toBeInTheDocument()
+  })
+
   it('says why a model was refused, for which instrument, and stays on the page', async () => {
     server.use(
       http.get(`${SIMULATION}/calibrations`, () => HttpResponse.json({ items: [], next_cursor: null })),
