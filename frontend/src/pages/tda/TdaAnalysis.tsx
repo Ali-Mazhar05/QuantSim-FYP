@@ -21,6 +21,7 @@ import { useRiskAnalysis } from '../../demo/useRiskAnalysis'
 import { useAnalyses, useAnalysis, useArtifact, useScores, useTransitions, useWindows } from '../../hooks/useTda'
 import { type Analysis, type Diagram, type TdaWindow, type Transition, isFinished } from '../../services/api/risk'
 import { RISK_MODULES } from '../../services/mock/riskModules'
+import BettiCurves from './BettiCurves'
 import TdaPipelineNav from './TdaPipelineNav'
 import TdaStartForm from './TdaStartForm'
 import { Failure, Loading } from './tdaStates'
@@ -136,6 +137,8 @@ export default function TdaAnalysis() {
   const distance = useArtifact(analysisId, tw?.id, 'distance', analysed)
   const diagram = useArtifact(analysisId, tw?.id, 'diagram', analysed)
   const landscape = useArtifact(analysisId, tw?.id, 'landscape', analysed)
+  // The Betti curves are drawn only on the homology stage, so they are read when it opens.
+  const betti = useArtifact(analysisId, tw?.id, 'betti', analysed && active === 4)
 
   const score = tw ? (scoresRead.data?.find((s) => s.window_id === tw.id) ?? null) : null
   const flagged = (transitionsRead.data ?? []).filter((t) => t.flagged)
@@ -458,6 +461,30 @@ export default function TdaAnalysis() {
                               {diagram.data.h0_essential} component that never dies
                             </p>
                           </>
+                        )}
+                        {!tw.skipped_reason && (
+                          <div className="mt-5" data-testid="betti-section">
+                            <h4 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+                              Betti curves
+                            </h4>
+                            {betti.error ? (
+                              <Failure error={betti.error} onRetry={betti.retry} />
+                            ) : !betti.data ? (
+                              <Loading what="the Betti curves" />
+                            ) : betti.data.grid.length === 0 ? (
+                              <p className="text-sm text-[var(--color-text-secondary)]" data-testid="betti-empty">
+                                No Betti curve is stored for this window.
+                              </p>
+                            ) : (
+                              <>
+                                <BettiCurves grid={betti.data.grid} beta0={betti.data.beta0} beta1={betti.data.beta1} />
+                                <p className="mt-2 text-xs text-[var(--color-text-muted)]">
+                                  As stored: the number of components (β0) and loops (β1) alive at each of the{' '}
+                                  {betti.data.grid.length} filtration values.
+                                </p>
+                              </>
+                            )}
+                          </div>
                         )}
                         <div className="mt-5">
                           <Button icon={ArrowRight} onClick={next}>

@@ -250,6 +250,8 @@ services:
       # trading always; simulation and risk as soon as their client secrets are in the secrets
       QS_SERVICE_CLIENT_SECRETS: trading=${TRADING_SERVICE_CLIENT_SECRET:?TRADING_SERVICE_CLIENT_SECRET comes from the environment's secrets}${SIMULATION_SERVICE_CLIENT_SECRET:+,simulation=${SIMULATION_SERVICE_CLIENT_SECRET}}${RISK_SERVICE_CLIENT_SECRET:+,risk=${RISK_SERVICE_CLIENT_SECRET}}
       QS_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Traces to Jaeger where deploy/env sets OTEL_ENDPOINT (DEV); empty leaves them off
+      QS_OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
       # Accounts: sign-up switch, the site emailed links point to, and outgoing mail
       # (Gmail as alimazhar3005+QuantSim@gmail.com in every environment)
       QS_SIGNUP_ENABLED: ${SIGNUP_ENABLED:-true}
@@ -349,6 +351,8 @@ services:
       # Tokens are verified against the platform's published signing keys
       QS_AUTH_JWKS_URL: http://platform:8000/api/platform/.well-known/jwks.json
       QS_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Traces to Jaeger where deploy/env sets OTEL_ENDPOINT (DEV); empty leaves them off
+      QS_OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
       # Price vendor: tiingo (real, shared hourly budget) or fixture (recorded, no network)
       QS_VENDOR: ${MARKET_VENDOR:-fixture}
       QS_TIINGO_API_KEY: ${TIINGO_API_KEY:-}
@@ -491,6 +495,8 @@ services:
       QS_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       QS_AUTH_JWKS_URL: http://platform:8000/api/platform/.well-known/jwks.json
       QS_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Traces to Jaeger where deploy/env sets OTEL_ENDPOINT (DEV); empty leaves them off
+      QS_OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
       # DEV: true runs the worker and relay inside the API (EMBEDDED_WORKERS in deploy/env)
       QS_EMBEDDED_WORKERS: ${EMBEDDED_WORKERS:-false}
       # Parallel NumPy work runs in separate jobs, not threads (keeps memory predictable)
@@ -523,10 +529,15 @@ services:
       - /tmp
     cap_drop:
       - ALL
+    # B-NFR-14: the shard pool sizes itself from this quota less one core for the API
+    # (QS_API_RESERVED_CORES, default 1), so embedded workers on DEV never starve the API
     deploy:
       resources:
         limits:
           memory: 1g
+          cpus: "${SIMULATION_CPUS:-2}"
+        reservations:
+          cpus: "0.5"
 
   simulation-worker:
     <<: *defaults
@@ -547,10 +558,15 @@ services:
       - ALL
     healthcheck:
       disable: true
+    # B-NFR-14: capped below the host so the API containers keep headroom; the shard pool is this
+    # quota less one reserved core (at least one process)
     deploy:
       resources:
         limits:
           memory: 1g
+          cpus: "${SIMULATION_WORKER_CPUS:-2}"
+        reservations:
+          cpus: "1"
 
   simulation-relay:
     <<: *defaults
@@ -720,6 +736,8 @@ services:
       QS_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       QS_AUTH_JWKS_URL: http://platform:8000/api/platform/.well-known/jwks.json
       QS_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Traces to Jaeger where deploy/env sets OTEL_ENDPOINT (DEV); empty leaves them off
+      QS_OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
       # DEV: true runs the worker and relay inside the API (EMBEDDED_WORKERS in deploy/env)
       QS_EMBEDDED_WORKERS: ${EMBEDDED_WORKERS:-false}
       # DEV only: runs portfolios over the demo market data bundled in the image
@@ -867,6 +885,22 @@ services:
       resources:
         limits:
           memory: 64M
+
+  # DEV: traces (NFR-OBS-001). The services send OTLP/HTTP to jaeger:4318 when
+  # deploy/env sets TRACING=true and OTEL_ENDPOINT; the UI is on the host only, at
+  # http://localhost:${JAEGER_PORT}. Traces are kept in memory and go with the container.
+  jaeger:
+    <<: *defaults
+    image: jaegertracing/jaeger:2.11.0@sha256:b585df1b6299bbbd16bf7c679da30389349736e4b6bc8f4f500142a75bf26ca8
+    profiles: ["tracing"]
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
+    networks:
+      - default
+    deploy:
+      resources:
+        limits:
+          memory: 256M
 
   # Further backend services follow the platform pattern above: add the service to
   # ci/components.conf, a block here routed at /api/<name>, a <name>-relay and a

@@ -110,7 +110,7 @@ All routes are under `/api/risk/tda`:
 | 12 | Demo practice: the refused basket of 7, the 40-name analysis, and the honest line about Feb to Mar 2020 (section 9) | all | the demo |
 
 After item 1, the requirement totals for Lane C will be:
-- **C-FR:** 17 implemented and 5 partial. The partial rows are C-FR-18, 19, 20 and 21, which wait on Ali's TEST evidence and host line, and C-FR-22, which waits on the report gaps.
+- **C-FR:** 18 implemented and 4 partial. C-FR-19 is proved by the TEST gate on every deploy (#274, build 44). The partial rows are C-FR-18, 20 and 21, which wait on Ali's TEST evidence and host line, and C-FR-22, which waits on the report gaps.
 - **C-NFR:** 15 implemented and 0 partial. The page screenshot completes C-NFR-15.
 
 ---
@@ -325,7 +325,6 @@ The no-placeholder check is `grep -n -E "TODO|TBD|lorem|XX|<needs:" docs/report/
 | Gap | File | Owner |
 |---|---|---|
 | `data-coverage-test.md` (C-FR-18, section 10) | `lane-c.md` | Ali |
-| `test.*` sign-ins on TEST (C-FR-19) | `lane-c.md` | Ali |
 | `expected-report.json` from DEV (C-FR-20, section 10) | `lane-c.md` | Ali |
 | The TEST C22 run id, date and "0 differences" (C-FR-20, section 10) | `lane-c.md` | Ali |
 | The lab PC's specification (C-FR-21, section 11) | `lane-c.md`, `performance.md` | Ali |

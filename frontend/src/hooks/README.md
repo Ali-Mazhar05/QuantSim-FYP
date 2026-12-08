@@ -29,8 +29,29 @@ both generated files.
 ## Tests with the mock backend
 
 `setupMockServer()` from `test/mocks/server.ts` turns on MSW for a test file and makes any request without
-a handler fail the test. Handlers live in `test/mocks/handlers.ts`; fixtures are typed against the generated
-schema. When `contracts/fixtures/` (C3) exists, handlers load those recorded files instead.
+a handler fail the test. Handlers live in `test/mocks/handlers/<service>.ts`; fixtures are typed against the
+generated schema.
+
+**Built from `contracts/fixtures/` (C3, B-FR-19).** `test/mocks/fixtures/recorded.ts` imports the recorded
+files as committed (`?raw`, parsed there; `vite.config.ts` allows `../contracts/fixtures`), and the handlers
+serve them wherever a recorded answer exists:
+
+| Endpoint | Served from |
+|---|---|
+| `GET /api/market/environments/{id}/ticks` | `replay_ticks_2020.json` (paged by `after_seq`/`limit`, `X-Source-Fingerprint`) |
+| `GET /api/market/instruments/{id}/candles` (the five recorded names) | the same recorded bars, folded by `interval`, filtered by `from`/`to` |
+| `POST /api/market/correlations` | `correlation_rolling_60_5.json` (without `meta`) |
+| `GET /api/simulation/runs/{id}/ticks?path=` | `synthetic_ticks.json` |
+
+No recorded answer exists for the rest, so it stays hand-written in `test/mocks/fixtures/*.ts` (typed, so a
+renamed field still fails the type check): the environment list (its replay environment carries the
+recorded id, window and instrument ids, so its ticks and candles are the recorded ones), candles of any
+other instrument, calibrations, runs, quantiles, limits, scenarios, replay sessions and the risk (TDA)
+answers. Never copy a recorded file into a TS fixture: regenerate it with `scripts/make-fixtures.py`.
+
+**Calibration refusals.** `handlers/simulation.ts` exports `insufficientHistory(body, sessions)` (the 422 of
+`POST /calibrations` when the window is too short) and `calibrationRefused(id, {code, reason, ...})` (the 422 of
+`GET /calibrations/{id}` once the job refused) for tests of the refusal paths.
 
 ## Patterns for the cases every service has
 

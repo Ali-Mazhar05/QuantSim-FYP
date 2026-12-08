@@ -137,7 +137,7 @@ something is not proved or not built, see section 7; **not proved** = it cannot 
 | B-FR-18 types from the APIs, drift fails CI | K4 | `test_openapi_export`, `generated.test.ts`, `tsc` (proved by renaming a market field: three failures) | pass |
 | B-FR-19 pages run on mocks | K4 | page tests on MSW with no backend | pass |
 | B-FR-20 interval selector and metric cards | B02 | `MarketData.controls.test` | pass (PR into develop) |
-| B-FR-21 the spine in Playwright on TEST | B22 | `lane-b-spine.spec.ts` type-checked and listed; not run | partial |
+| B-FR-21 the spine in Playwright on TEST | B22 | `frontend/e2e/demo-spine/lane-b-spine.spec.ts` runs as the TEST deploy's gate (`ci/scripts/playwright-gate.sh test demo-spine`); green on Jenkins `test` build 42 (5 Dec 2026, `fdb289e`), which set `quantsim/test-verified` | pass |
 
 ### 4.2 Non-functional requirements
 
@@ -145,20 +145,20 @@ something is not proved or not built, see section 7; **not proved** = it cannot 
 |---|---|---|
 | B-NFR-01 submit 202 under 800 ms p95 | 100 submits measured, p95 under 0.8 s (runs); calibration submit under 0.8 s | pass |
 | B-NFR-02 pages under 2 s p95 | replay feed 40 x 2,900 first, middle and last page under 2 s (CI); synthetic tick pages, stored and regenerated, under 2 s | pass |
-| B-NFR-03 10,000 x 252 completes and is measured | the 1,000 x 252 demo run completes (about 75 s here, up to 150 s on a loaded host); the 10,000 x 252 run belongs to Lane C's study | partial |
+| B-NFR-03 10,000 x 252 completes and is measured | measured in the performance study: 30 runs of GBM over 5 names, 2.5 s to 3.7 s submit to completed (`docs/report/performance.md`); the 1,000 x 252 demo run with every path stored takes about 75 s | pass |
 | B-NFR-04 shards of 250, identical for 1, 2, 4 workers | `test_sharding` | pass |
 | B-NFR-05 determinism | same seed identical, killed run rerun identical, replay reads byte-identical | pass |
 | B-NFR-06 statistical validity | seed sweeps (a single fixed seed gave z = -3.4 on a correct generator, so no single-seed test is kept); a 3,000,000-path compensator test | pass |
 | B-NFR-07 NUMERIC in the database, strings on the wire | test over every price and statistic column; the tick schema rejects JSON numbers | pass |
 | B-NFR-08 constraints tested on real PostgreSQL | 55 refusals each naming its rule, plus the replay and activation tables | pass |
 | B-NFR-09 duplicate submit returns the same run, event with state | idempotency tests; the completion event is written in the run's transaction | pass |
-| B-NFR-10 timeout, retries, breaker on the price fetch | the K3 client carries them; failure handling tested on this side and the client's wiring on a mock transport | partial |
+| B-NFR-10 timeout, retries, breaker on the price fetch | the price and correlation sources go through the real K3 client (`composition.market_sources`); `tests/test_market_faults.py` (8 tests) drives it: a timeout and a 503 are retried, a market that keeps failing opens the breaker and calls stop, the breaker lets one trial through after its reset time, a 404 is not a fault, the correlation request keeps its idempotency key | pass |
 | B-NFR-11 role matrix | per route for market and simulation; a service token reads and cannot write | pass |
-| B-NFR-12 type check fails on drift; consumer tests run in the pipeline | the drift checks pass; the consumer tests of Lanes A and C are not in the pipeline yet | partial |
-| B-NFR-13 progress events, duration, queue depth | `sim.progress` about every tenth, a structured line per run; the admin queue-depth route is not built | partial |
-| B-NFR-14 memory limit, one thread per worker | `OMP_NUM_THREADS=1`, a shard pool of cores minus one, `max_run_values` caps a run; the compose limits are Lane A's file | partial |
+| B-NFR-12 type check fails on drift; consumer tests run in the pipeline | the drift checks pass; the consumers' tests run on every Jenkins build, which checks every Python project: Lane A's `services/trading/tests/contract/` (C1, C2; 41 tests) and `unit/test_contract_fixtures.py` (C3; 20), Lane C's `services/risk/tests/contract/test_c4_contract.py` (C3, C4) | pass |
+| B-NFR-13 progress events, duration, queue depth | `sim.progress` about every tenth, a structured line per run; `GET /api/simulation/admin/queue` (admin only) counts each kind by state and times the oldest wait (`tests/test_admin.py`, 5 tests) | pass |
+| B-NFR-14 memory limit, one thread per worker | `OMP_NUM_THREADS=1`, a shard pool of cores minus one, `max_run_values` caps a run; compose limits the simulation API and worker to 1 GB each and the relay to 128 MB (`deploy/compose/docker-compose.yml`) | pass |
 | B-NFR-15 four states on every page, layout unchanged | page tests per state; prototype layout kept (ADR 06) | pass |
-| B-NFR-16 three consecutive green spine runs | not possible before TEST has the services | not proved |
+| B-NFR-16 three consecutive green spine runs | builds 41 and 42 were green, but 43 and 44 (6 Dec) failed the TDA gate on missing prices, so the count restarted; Jenkins `test` builds 45 and 46 (6 Dec, `fb4887e`) and 47 (6 Dec, `3e4903d`) are three consecutive green deploys, each gated on the spine | pass |
 
 ## 5. Test results
 
@@ -191,11 +191,9 @@ stressed run reads its inputs from its parent, nothing from the market (DL-043).
 
 - **The real-data market tests** need the recorded corpus and are skipped in CI; all 120 passed in a local run on the finished stack (601 of 601 market tests); they also ran on
   the B12 branch before the merges. CI itself still skips them.
-- **The spine (B22)** is written and type-checked but has not run: TEST needs the simulation service, its
-  market URL and service credentials in compose (Lane A's files), and the recorded data (Lane C).
-- **B-FR-07** (live stream) was cut by design. **The admin queue-depth route** (B-NFR-13) and the
-  **simulation ERD** are not built. The consumer contract tests of Lanes A and C are not in the pipeline.
-- **B-NFR-03**: the 10,000 x 252 run is Lane C's performance study.
+- **The spine (B22)** passes on TEST as the deploy gate (Jenkins `test` builds 45, 46 and 47, three in a row, which proves B-NFR-16).
+- **B-FR-07** (live stream) was cut by design; the Replay page polls the session position (plan cut
+  list, item 5).
 - Calibration reads prices when the job runs, not when it is submitted; a restatement between the two
   shows in the fingerprint.
 - Regime switching has no generator or fit: it stays an Extended item on the Models page.

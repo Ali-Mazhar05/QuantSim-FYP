@@ -132,7 +132,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set when status is refused"
+            "description": "Kept for compatibility; a refused calibration is answered as a 422 problem"
           },
           "status": {
             "enum": [
@@ -206,6 +206,63 @@
           "end"
         ],
         "title": "CorrelationWindowIn",
+        "type": "object"
+      },
+      "Durations": {
+        "properties": {
+          "count": {
+            "description": "Finished (succeeded or failed) jobs in the window",
+            "title": "Count",
+            "type": "integer"
+          },
+          "max_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Seconds"
+          },
+          "p50_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Median duration; null when none finished",
+            "title": "P50 Seconds"
+          },
+          "p95_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Seconds"
+          },
+          "window_hours": {
+            "description": "Jobs that finished within this many hours are timed",
+            "title": "Window Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "window_hours",
+          "count",
+          "p50_seconds",
+          "p95_seconds",
+          "max_seconds"
+        ],
+        "title": "Durations",
         "type": "object"
       },
       "Fit": {
@@ -408,6 +465,10 @@
       },
       "KindDepth": {
         "properties": {
+          "durations": {
+            "$ref": "#/components/schemas/Durations",
+            "description": "How long this kind's recent jobs took"
+          },
           "expired_leases": {
             "description": "Running jobs whose worker's lease has run out",
             "title": "Expired Leases",
@@ -453,7 +514,8 @@
           "succeeded",
           "failed",
           "oldest_queued_seconds",
-          "expired_leases"
+          "expired_leases",
+          "durations"
         ],
         "title": "KindDepth",
         "type": "object"
@@ -613,6 +675,13 @@
           {
             "kinds": [
               {
+                "durations": {
+                  "count": 14,
+                  "max_seconds": 11.0,
+                  "p50_seconds": 3.2,
+                  "p95_seconds": 9.8,
+                  "window_hours": 24.0
+                },
                 "expired_leases": 0,
                 "failed": 0,
                 "kind": "monte_carlo",
@@ -675,6 +744,114 @@
           "reason"
         ],
         "title": "Refusal",
+        "type": "object"
+      },
+      "RefusalProblem": {
+        "description": "The problem body of a refused calibration (application/problem+json).",
+        "properties": {
+          "calibration_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on the read of a refused calibration",
+            "title": "Calibration Id"
+          },
+          "code": {
+            "description": "insufficient_history, fit_refused, invalid_prices, missing_adjusted_prices, instrument_not_found or model_unavailable",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "instrument_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gbm",
+                  "ou",
+                  "merton"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "reason": {
+            "description": "Why, in words; for a refused fit it is the model's own",
+            "title": "Reason",
+            "type": "string"
+          },
+          "required_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Submit only: the fewest sessions the model needs",
+            "title": "Required Sessions"
+          },
+          "sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Submit only: market sessions in the window",
+            "title": "Sessions"
+          },
+          "status": {
+            "const": 422,
+            "default": 422,
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "urn:quantsim:problem:<code with hyphens>",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "detail",
+          "code",
+          "reason"
+        ],
+        "title": "RefusalProblem",
         "type": "object"
       },
       "RunCreate": {
@@ -779,6 +956,63 @@
           "calibration_id"
         ],
         "title": "RunInstrumentIn",
+        "type": "object"
+      },
+      "RunLimits": {
+        "examples": [
+          {
+            "full_storage_max_instruments": 10,
+            "full_storage_max_values": 252000,
+            "max_instruments": 40,
+            "max_paths": 100000,
+            "max_run_values": 20000000,
+            "max_steps": 2520,
+            "min_paths": 20
+          }
+        ],
+        "properties": {
+          "full_storage_max_instruments": {
+            "description": "and there are at most this many",
+            "title": "Full Storage Max Instruments",
+            "type": "integer"
+          },
+          "full_storage_max_values": {
+            "description": "Every price is stored when paths x steps is at most this per instrument",
+            "title": "Full Storage Max Values",
+            "type": "integer"
+          },
+          "max_instruments": {
+            "title": "Max Instruments",
+            "type": "integer"
+          },
+          "max_paths": {
+            "title": "Max Paths",
+            "type": "integer"
+          },
+          "max_run_values": {
+            "description": "Most paths x steps x instruments in one run here",
+            "title": "Max Run Values",
+            "type": "integer"
+          },
+          "max_steps": {
+            "title": "Max Steps",
+            "type": "integer"
+          },
+          "min_paths": {
+            "title": "Min Paths",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min_paths",
+          "max_paths",
+          "max_steps",
+          "max_instruments",
+          "max_run_values",
+          "full_storage_max_values",
+          "full_storage_max_instruments"
+        ],
+        "title": "RunLimits",
         "type": "object"
       },
       "RunOut": {
@@ -1738,7 +1972,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Refused: too little history (insufficient_history) or the model's refusal"
           },
           "501": {
             "content": {
@@ -1769,6 +2003,7 @@
     },
     "/api/simulation/calibrations/{calibration_id}": {
       "get": {
+        "description": "The calibration at any stage; once its job has refused, a 422 problem with the code and\nthe reason.",
         "operationId": "get_calibration_api_simulation_calibrations__calibration_id__get",
         "parameters": [
           {
@@ -1837,7 +2072,7 @@
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Refused: too little history (insufficient_history) or the model's refusal"
           }
         },
         "summary": "Get Calibration",
@@ -1868,6 +2103,65 @@
         "summary": "Health",
         "tags": [
           "operations"
+        ]
+      }
+    },
+    "/api/simulation/limits": {
+      "get": {
+        "operationId": "read_limits_api_simulation_limits_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunLimits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Limits",
+        "tags": [
+          "limits"
         ]
       }
     },

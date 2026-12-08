@@ -61,6 +61,22 @@ async def calibrate(w: World, body: dict[str, Any] | None = None) -> dict[str, A
     return await poll(w, queued["id"])
 
 
+async def refusal(w: World, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Submit, run the job, and read the 422 problem its refusal is answered with (DL-046)."""
+    queued = await submit(w, body)
+    assert await w.run_jobs() >= 1
+    response = await w.client.get(
+        f"{CALIBRATIONS}/{queued['id']}", headers=bearer(make_token(Role.VIEWER))
+    )
+    assert response.status_code == 422, response.text
+    assert response.headers["content-type"].startswith("application/problem+json")
+    problem: dict[str, Any] = response.json()
+    assert problem["status"] == 422 and problem["calibration_id"] == queued["id"]
+    assert problem["type"] == "urn:quantsim:problem:" + problem["code"].replace("_", "-")
+    assert problem["detail"] == problem["reason"]
+    return problem
+
+
 @pytest.fixture
 def prices(world: World) -> list[Any]:
     points = make_points(300)
@@ -143,22 +159,22 @@ async def test_a_restated_close_changes_the_fingerprint(world: World, prices: li
 async def test_fifty_nine_sessions_are_refused_before_any_model_is_asked(
     world: World,
 ) -> None:
+    # the calendar window is long enough, but the market has only 59 closes in it
     world.source.add(AAPL, make_points(59))
-    done = await calibrate(world)
-    assert done["status"] == "refused" and done["calibration"] is None
-    assert done["refusal"]["http_status"] == 422
-    assert done["refusal"]["code"] == "insufficient_history"
-    assert "59 sessions" in done["refusal"]["reason"]
+    problem = await refusal(world)
+    assert problem["code"] == "insufficient_history"
+    assert "59 sessions" in problem["reason"]
+    assert problem["instrument_id"] == str(AAPL) and problem["model"] == "gbm"
     assert world.calibrator.calls == []  # K5 was never called
 
 
-async def test_sixty_sessions_reach_the_model_which_may_still_say_no(world: World) -> None:
-    # 60 sessions pass the history check; they are 59 returns, and the fit needs 60 of those, so
-    # the model refuses in its own words rather than the service guessing
+async def test_sixty_sessions_are_too_few_for_sixty_returns(world: World) -> None:
+    # 60 closes are 59 returns: below K5's 60 observations and the table's CHECK, so the history
+    # check refuses them before the model is asked (DL-046 supersedes DL-036's boundary)
     world.source.add(AAPL, make_points(60))
-    done = await calibrate(world)
-    assert done["status"] == "refused" and done["refusal"]["code"] == "fit_refused"
-    assert world.calibrator.calls == [("gbm", 60)]
+    problem = await refusal(world)
+    assert problem["code"] == "insufficient_history" and "60 sessions" in problem["reason"]
+    assert world.calibrator.calls == []
 
 
 async def test_sixty_one_sessions_are_the_fewest_a_fit_is_stored_for(world: World) -> None:
@@ -167,19 +183,32 @@ async def test_sixty_one_sessions_are_the_fewest_a_fit_is_stored_for(world: Worl
     assert done["status"] == "succeeded" and done["calibration"]["n_obs"] == 60
 
 
+async def test_a_calendar_window_under_sixty_sessions_is_a_422_at_submit(world: World) -> None:
+    world.source.add(AAPL, make_points(300))
+    response = await world.client.post(
+        CALIBRATIONS,
+        json=request_body(window_start="2020-01-02", window_end="2020-03-20"),
+        headers=quant(),
+    )
+    assert response.status_code == 422, response.text
+    problem = response.json()
+    assert problem["type"] == "urn:quantsim:problem:insufficient-history"
+    assert problem["code"] == "insufficient_history" and problem["sessions"] < 60
+    assert problem["required_sessions"] == 61 and problem["reason"] == problem["detail"]
+    async with world.database.transaction() as session:
+        assert (await session.execute(text("SELECT count(*) FROM job"))).scalar_one() == 0
+    assert world.source.calls == 0 and world.calibrator.calls == []
+
+
 async def test_ou_on_a_random_walk_is_refused_with_the_reason_the_model_gave(
     world: World, prices: list[Any]
 ) -> None:
     world.calibrator.scripted["ou"] = FitResult(
         "ou", {}, {}, 0.0, 0.0, 299, False, NOT_MEAN_REVERTING
     )
-    done = await calibrate(world, request_body(model="ou"))
-    assert done["status"] == "refused"
-    assert done["refusal"] == {
-        "http_status": 422,
-        "code": "fit_refused",
-        "reason": NOT_MEAN_REVERTING,
-    }
+    problem = await refusal(world, request_body(model="ou"))
+    assert (problem["code"], problem["reason"]) == ("fit_refused", NOT_MEAN_REVERTING)
+    assert problem["model"] == "ou"
     assert world.calibrator.calls == [("ou", 300)]
     async with world.database.transaction() as session:
         assert (await session.execute(text("SELECT count(*) FROM calibration"))).scalar_one() == 0
@@ -198,24 +227,23 @@ async def test_a_fit_that_cannot_be_stored_is_refused_not_stored(
     world: World, prices: list[Any], fit: FitResult, fragment: str
 ) -> None:
     world.calibrator.scripted["gbm"] = fit
-    done = await calibrate(world)
-    assert done["status"] == "refused" and fragment in done["refusal"]["reason"]
-    assert done["refusal"]["code"] == "fit_refused"
+    problem = await refusal(world)
+    assert fragment in problem["reason"] and problem["code"] == "fit_refused"
 
 
 async def test_an_unknown_instrument_is_refused_with_its_own_code(
     world: World,
 ) -> None:
-    done = await calibrate(world)  # the source knows no instrument
-    assert done["status"] == "refused" and done["refusal"]["code"] == "instrument_not_found"
+    problem = await refusal(world)  # the source knows no instrument
+    assert problem["code"] == "instrument_not_found"
 
 
 async def test_a_close_that_is_not_positive_is_refused(world: World, prices: list[Any]) -> None:
     bad = PricePoint(prices[50].session_date, prices[50].adj_close * 0, 1)
     world.source.add(AAPL, [*prices[:50], bad, *prices[51:]])
-    done = await calibrate(world)
-    assert done["refusal"]["code"] == "invalid_prices"
-    assert prices[50].session_date.isoformat() in done["refusal"]["reason"]
+    problem = await refusal(world)
+    assert problem["code"] == "invalid_prices"
+    assert prices[50].session_date.isoformat() in problem["reason"]
 
 
 async def test_a_standard_error_the_model_could_not_compute_is_stored_as_null(
@@ -396,7 +424,9 @@ async def test_a_missing_field_is_422(world: World) -> None:
     assert response.status_code == 422
 
 
-async def test_merton_is_501_until_the_fitting_code_exists(world: World) -> None:
+async def test_a_model_the_deployment_cannot_fit_is_501(world: World) -> None:
+    # production fits Merton through K5 (test_calibrations_k5); a deployment whose calibrator lacks
+    # a model, as this reference one lacks Merton, answers 501 rather than queueing dead work
     response = await world.client.post(
         CALIBRATIONS, json=request_body(model="merton"), headers=quant()
     )

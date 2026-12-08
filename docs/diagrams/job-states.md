@@ -1,13 +1,14 @@
 # Job states (K1)
 
 The states of a background job in the platform kit's queue, drawn from
-`libs/qs_template/src/qs_template/jobs.py` on `develop` at `2913c4b`.
+`libs/qs_template/src/qs_template/jobs.py` on `develop` at `2913c4b`, checked against `4ad53db`
+on 6 Dec 2026.
 
 Every long-running piece of work is a row in its service's `job` table:
 
-- an engine run (`engine.run`);
-- a calibration;
-- a Monte Carlo run;
+- an engine run (`engine.run`) and an ensemble backtest (`engine.ensemble`);
+- a calibration (`calibrate`);
+- a Monte Carlo run (`monte_carlo`) and a stressed run (`stress_run`);
 - a TDA analysis (`tda.analysis`).
 
 The database allows four statuses (CHECK `job_status`): `queued`, `running`, `succeeded` and
@@ -55,5 +56,6 @@ stateDiagram-v2
 
 | Service | Permanent failure | Transient failure |
 |---|---|---|
-| Trading (`engine.run`) | The handler calls `fail(retry=False)` itself, so the job is `failed` at once. Examples: no portfolio, a refused spec, a changed fingerprint, a feed that refuses the environment | Raised: retried up to `max_attempts` (a feed that is down, a timeout, a chain conflict) |
+| Trading (`engine.run`, `engine.ensemble`) | The handler calls `fail(retry=False)` itself, so the job is `failed` at once. Examples: no portfolio, a refused spec, a changed fingerprint, a feed that refuses the environment | Raised: retried up to `max_attempts` (a feed that is down, a timeout, a chain conflict) |
+| Simulation (`calibrate`, `monte_carlo`, `stress_run`) | The handler returns the refusal (code and reason) as the job's result, so the K1 job ends `succeeded`; a Monte Carlo or stressed run is also marked `failed` on its own row. Examples: an instrument the market does not have, a refused configuration, a fit that is not available | Raised: retried. A calibration whose job K1 failed reads as failed; a Monte Carlo or stressed run is first marked failed on the last attempt |
 | Risk (`tda.analysis`) | The handler marks the **analysis** `failed` with the market's reason and returns, so the K1 job ends `succeeded` (ADR 07 D10) | Raised: retried. On the last attempt the analysis is first marked failed with the reason. A read of an analysis whose job K1 failed reports it failed |

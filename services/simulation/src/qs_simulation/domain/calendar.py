@@ -38,3 +38,16 @@ def step_closes(after: date, n_steps: int) -> tuple[datetime, ...]:
         calendar.session_close(session).to_pydatetime().astimezone(UTC)
         for session in sessions[:n_steps]
     )
+
+
+def sessions_between(start: date, end: date) -> int | None:
+    """How many NYSE sessions fall in ``[start, end]``, or None when the calendar does not cover
+    the start (a count from a later first session would be too low to refuse on)."""
+    calendar = _calendar()
+    first = calendar.first_session.date()
+    if start < first:
+        return None
+    last = min(end, CALENDAR_END)
+    if last < start:
+        return 0
+    return len(calendar.sessions_in_range(pd.Timestamp(start), pd.Timestamp(last)))

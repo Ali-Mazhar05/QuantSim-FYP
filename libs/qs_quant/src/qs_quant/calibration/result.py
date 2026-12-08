@@ -76,12 +76,22 @@ class FitResult:
 
 
 def aic(k: int, log_likelihood: float) -> float:
-    """Akaike information criterion 2k - 2 log L (Akaike 1974)."""
+    """Akaike information criterion AIC = 2k - 2 log L.
+
+    Reference: Akaike (1974), "A new look at the statistical model identification", IEEE
+    Transactions on Automatic Control 19(6), 716-723.
+    """
     return 2.0 * k - 2.0 * log_likelihood
 
 
 def refused(model: Model, n_obs: int, code: str, message: str) -> FitResult:
-    """A refusal with ``code`` (one of :data:`REFUSAL_CODES`) and a readable message."""
+    """A refusal with ``code`` (one of :data:`REFUSAL_CODES`) and a readable message.
+
+    No statistic is estimated: params = std_errors = {}, log L = AIC = NaN and
+    refusal_reason = "<code>: <message>".
+
+    Reference: Lane C guide §7.1 (a fit returns a refusal reason instead of raising).
+    """
     if code not in REFUSAL_CODES:
         raise ValueError(f"unknown refusal code {code!r}")
     return FitResult(
@@ -97,7 +107,12 @@ def refused(model: Model, n_obs: int, code: str, message: str) -> FitResult:
 
 
 def refusal_code(result: FitResult) -> str | None:
-    """The refusal code of ``result`` (the text before the first colon), or None."""
+    """The refusal code of ``result`` (the text before the first colon), or None.
+
+    code = refusal_reason.split(":", 1)[0].
+
+    Reference: Lane C guide §7.1 (the refusal reason Lane B maps to a 422).
+    """
     if result.refusal_reason is None:
         return None
     return result.refusal_reason.split(":", 1)[0]

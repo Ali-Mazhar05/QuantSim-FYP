@@ -101,6 +101,7 @@ __all__ = [
     "PermanentFeedError",
     "ReplayFeed",
     "SimulationPathFeed",
+    "check_response",
     "parse_tick",
 ]
 
@@ -205,6 +206,10 @@ def _check(response: FeedResponse, what: str) -> None:
     if 400 <= status < 500:
         raise FeedRefused(message)
     raise FeedContractViolation(f"{what}: unexpected HTTP {status}")
+
+
+check_response = _check
+"""Raises the error a non-200 answer means; used by other readers of the market service."""
 
 
 # --- ticks ----------------------------------------------------------------------------------

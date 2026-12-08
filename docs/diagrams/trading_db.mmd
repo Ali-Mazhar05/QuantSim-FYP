@@ -2,8 +2,10 @@
 title: trading_db
 ---
 erDiagram
+    ensemble ||--o{ ensemble_path : "ensemble_id"
     order ||--o{ fill : "order_id"
     order ||--o{ fill : "portfolio_id"
+    portfolio ||--o{ ensemble : "portfolio_id"
     portfolio ||--o{ holding_history : "portfolio_id"
     portfolio ||--o{ order : "portfolio_id"
     portfolio ||--o{ portfolio_metrics : "portfolio_id"
@@ -11,6 +13,34 @@ erDiagram
     portfolio ||--o{ portfolio_value : "portfolio_id"
     portfolio ||--o{ trade_event : "portfolio_id"
     strategy ||--o{ portfolio : "strategy_id"
+    ensemble {
+        uuid id PK
+        uuid portfolio_id FK
+        uuid job_id UK
+        uuid simulation_run_id
+        int paths
+        numeric initial_capital "20,2"
+        uuid owner_id
+        timestamptz created_at
+        numeric mean_return "20,12; optional"
+        numeric median_return "20,12; optional"
+        numeric min_return "20,12; optional"
+        numeric max_return "20,12; optional"
+        numeric p_loss "20,12; optional"
+        numeric var_95 "20,12; optional"
+        numeric cvar_95 "20,12; optional"
+        text distribution_hash "optional"
+        timestamptz completed_at "optional"
+    }
+    ensemble_path {
+        uuid ensemble_id PK, FK
+        int path_index PK
+        text source_fingerprint
+        int sessions
+        numeric final_value "20,2"
+        numeric total_return "20,12"
+        text final_hash
+    }
     fill {
         uuid portfolio_id PK, FK
         bigint seq PK

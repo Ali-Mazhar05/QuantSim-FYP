@@ -27,6 +27,9 @@ def simple_returns(values: Series) -> NDArray[np.float64]:
     """Simple returns r_t = V_t / V_{t-1} - 1 for t = 1..T.
 
     Every value must be positive. Fewer than two values give an empty array.
+
+    Reference: Campbell, Lo and MacKinlay (1997), The Econometrics of Financial Markets,
+    ch. 1.4 (simple net returns).
     """
     v = as_series(values, "values")
     if np.any(v <= 0):
@@ -37,10 +40,13 @@ def simple_returns(values: Series) -> NDArray[np.float64]:
 
 
 def total_return(values: Series) -> float:
-    """Total return V_T / V_0 - 1.
+    """Total return R = V_T / V_0 - 1.
 
     Needs at least one value and V_0 > 0; a single value gives 0.0.
     Example: [100, 110, 99, 120] -> 0.2.
+
+    Reference: Bacon, C. R. (2008), Practical Portfolio Performance Measurement and
+    Attribution, 2nd ed., Wiley, ch. 2.
     """
     v = as_series(values, "values", min_len=1)
     if v[0] <= 0:
@@ -49,10 +55,13 @@ def total_return(values: Series) -> float:
 
 
 def annualised_volatility(returns: Series, periods: int = 252) -> float | None:
-    """Annualised volatility std(r, ddof=1) * sqrt(periods).
+    """Annualised volatility sigma = std(r, ddof=1) * sqrt(periods).
 
     None when there are fewer than two returns (the sample standard deviation is
     undefined).
+
+    Reference: Hull, J. C. (2018), Options, Futures, and Other Derivatives, 10th ed.,
+    ch. 15.4 (estimating volatility from historical data).
     """
     check_periods(periods)
     r = as_series(returns, "returns")
@@ -62,7 +71,7 @@ def annualised_volatility(returns: Series, periods: int = 252) -> float | None:
 
 
 def sharpe(returns: Series, rf_annual: float = 0.0, periods: int = 252) -> float | None:
-    """Annualised Sharpe ratio mean(e) / std(e, ddof=1) * sqrt(periods), e = r - rf/periods.
+    """Annualised Sharpe ratio SR = mean(e) / std(e, ddof=1) * sqrt(periods), e = r - rf/periods.
 
     Reference: Sharpe, W. F. (1994), "The Sharpe Ratio", Journal of Portfolio Management
     21(1), 49-58.
@@ -83,7 +92,7 @@ def sharpe(returns: Series, rf_annual: float = 0.0, periods: int = 252) -> float
 
 
 def max_drawdown(values: Series) -> float:
-    """Maximum drawdown max_t (1 - V_t / max_{s<=t} V_s), in [0, 1].
+    """Maximum drawdown MDD = max_t (1 - V_t / max_{s<=t} V_s), in [0, 1].
 
     Reference: Magdon-Ismail, M. and Atiya, A. F. (2004), "Maximum drawdown", Risk 17(10).
 
@@ -100,10 +109,13 @@ def max_drawdown(values: Series) -> float:
 
 
 def turnover(fill_notionals: Series, values: Series) -> float:
-    """Turnover sum(|fill notional|) / mean(V).
+    """Turnover = sum(|fill notional|) / mean(V).
 
     Fill notionals may be signed (sells negative); their absolute values are summed.
     0.0 with no fills. Needs at least one value and mean(V) > 0.
+
+    Reference: Lane C guide §7.6 (the project's definition); cf. Grinold, R. C. and
+    Kahn, R. N. (2000), Active Portfolio Management, 2nd ed., ch. 16.
     """
     f = as_series(fill_notionals, "fill_notionals")
     v = as_series(values, "values", min_len=1)

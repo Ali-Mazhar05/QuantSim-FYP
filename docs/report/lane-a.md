@@ -1,11 +1,11 @@
 # Lane A: Trading Engine and Platform
 
 Chapter, Iteration 2 (window 16 Nov to 23 Dec 2026). State of the code: `develop` at
-`b716842` (after #221), 25 Nov 2026: the trading worker reads Lane B's real market and
-simulation feeds with live checks on both, and both lanes' spines pass on a real replay on
-TEST (build 39). `v0.1.7` is on DEV and TEST and `v0.1.6` on ACC and PROD. Every Lane A
-requirement is implemented except one part held for the release date: A-FR-22's `v0.2.0`
-promotion to `main` (23 Dec), marked **partial**. The run metrics'
+`4ad53db` (after #267), 6 Dec 2026, with the A20 stretch work (section 4.4): the trading
+worker reads Lane B's real market and simulation feeds with live checks on both, and both
+lanes' spines pass on a real replay on TEST (builds 39, 41 and 42). Every Lane A requirement
+is implemented: the Iteration 2 release `v0.2.0` went through DEV, TEST and ACC to PROD and
+was tagged on `main` on 6 Dec 2026 (#284 to #287, A-FR-22). The run metrics'
 risk ratios use the K6 metrics library (`qs_quant.metrics`) since 22 Nov.
 
 Lane A owns module M3, the event-sourced trading engine, from `trading_db` to the trading
@@ -264,7 +264,7 @@ are under `services/trading/tests/` unless stated; `::name` is the test function
 | A-FR-19 | Workers call other services without a user token | Implemented (#129, #131): platform-issued service tokens in every deployed environment | `libs/qs_template/tests/test_service_tokens.py::test_a_job_calling_thirty_minutes_later_gets_a_valid_token`, `::test_refuses_a_forged_service_token`, `::test_refuses_bad_service_tokens`, `::test_factory_prefers_real_tokens`; `unit/test_http_environment.py::test_with_a_client_secret_the_tokens_come_from_the_platform` |
 | A-FR-20 | Playwright DEV smoke gates promotion to TEST | Implemented | `frontend/e2e/dev-smoke/` (`smoke.spec.ts`, `trading-flow.spec.ts`, `lane-a-spine.spec.ts`); `ci/scripts/playwright-gate.sh`; `quantsim/dev-verified` required on the `develop -> test` PR |
 | A-FR-21 | pr.sh lane support; Jenkins runs both Playwright gates | Implemented; the TEST `demo-spine` gate is wired and switches on with real replay environments on TEST | pr.sh (A22, #84), verified by use; Jenkinsfile Deploy stage, `ci/scripts/playwright-gate.sh` |
-| A-FR-22 | CI builds only changed services; v0.2.0 promoted to main | Partial: building only changed services is implemented (content-hashed images: an unchanged service is promoted, not rebuilt) and released `v0.1.2` to `v0.1.6` through DEV, TEST, ACC and PROD (#94, #95, #98, #149 to #152, #172); `v0.1.7` is on DEV and TEST. Not done: the `v0.2.0` promotion to `main`, held for the 23 Dec release (A19) | `ci/components.conf`, `ci/scripts/plan.sh`, `ci/scripts/image-exists.sh`; tags `v0.1.2` to `v0.1.6` on `main` |
+| A-FR-22 | CI builds only changed services; v0.2.0 promoted to main | Implemented: building only changed services (content-hashed images: an unchanged service is promoted, not rebuilt) released `v0.1.2` to `v0.1.6` through DEV, TEST, ACC and PROD (#94, #95, #98, #149 to #152, #172). `v0.2.0` (A19) was bumped in #284 and promoted develop → test → acceptance → main in #285 to #287 on 6 Dec 2026, with `quantsim/dev-verified`, `test-verified` and `acceptance-signoff` green and the production deploy approved in Jenkins; no service changed since `v0.1.7`, so PROD runs the images TEST verified (same content hashes) | `ci/components.conf`, `ci/scripts/plan.sh`, `ci/scripts/image-exists.sh`; tags `v0.1.2` to `v0.1.6` and `v0.2.0` (`d22a3cb`) on `main` |
 
 ### 4.2 Non-functional requirements
 
@@ -292,29 +292,39 @@ are under `services/trading/tests/` unless stated; `::name` is the test function
 
 | | Implemented | Partial | Pending | Total |
 |---|---|---|---|---|
-| A-FR | 21 | 1 | 0 | 22 |
+| A-FR | 22 | 0 | 0 | 22 |
 | A-NFR | 17 | 0 | 0 | 17 |
 
-Still partial: only A-FR-22's second half, the `v0.2.0` promotion to `main`, which is the
-Iteration 2 release itself and is held for 23 Dec. Everything it needs is in place and has
-released `v0.1.2` to `v0.1.6` the same way.
+Nothing is partial or pending. The last open item, A-FR-22's `v0.2.0` promotion to `main`,
+was released on 6 Dec 2026 the same way as `v0.1.2` to `v0.1.6`.
+
+### 4.4 Stretch work (A20)
+
+A20 was planned as stretch: an ensemble backtest (plan item I2-48), paced trading (I2-49)
+and tracing (I2-68). None of it is a Lane A requirement, so it is not counted in 4.3.
+
+| Item | What it does | Status | Proved by |
+|---|---|---|---|
+| Ensemble backtest (I2-48) | `POST /portfolios/{id}/ensembles {"paths": K}` (K from 1 to 100) runs a simulation portfolio's spec over paths 0 to K-1 of its run as an `engine.ensemble` job. Each path runs in memory on the pure engine (nothing is written to the portfolio's own log) and its outcome (fingerprint, final hash, final value, total return) is stored in `ensemble_path` as soon as it finishes, so a retried job runs only the missing paths. The summary in `ensemble` is computed from the stored rows: mean, median, lowest and highest total return and P(loss) exactly in `Decimal`; VaR and CVaR at 95 % from K6 (`qs_quant.metrics.var_cvar`) once there are 20 paths. `distribution_hash` (SHA-256 over every path's fingerprint, final hash and value) shows that the same spec on the same seeded run gives the same distribution. The detail serves a histogram of the terminal returns; Trade Replay shows it for simulation portfolios. A replay portfolio gets 409 `not-a-simulation` | Implemented | `unit/test_ensemble.py::test_the_same_seed_gives_the_same_distribution`, `::test_each_path_ends_where_the_engine_ends_on_that_path`, `::test_var_and_cvar_come_from_k6_once_there_are_20_paths`; `api/test_ensembles_api.py`; `api/test_ensembles_db.py::test_an_ensemble_runs_every_path_and_stores_its_distribution`, `::test_a_retried_ensemble_runs_only_the_missing_paths`; `api/test_api_roles.py` (role matrix); `frontend/src/trading-pages.test.tsx` (ensemble backtest) |
+| Paced trading (I2-49) | `POST /portfolios/{id}/runs` takes an optional body `{"replay_session_id": ...}` that binds a replay portfolio's run to a market replay session (B13). Before the engine runs session `s` the worker polls `GET /api/market/replay-sessions/{id}` through K3's `ServiceClient` and waits until the clock stands at `s` or later, so pausing the session pauses the portfolio and playing it again lets the run go on. Seeking back does not undo committed events: the log stays append-only and the run waits until the clock passes it again. While it waits the job's progress is refreshed every 10 s; a session left on one position for over an hour ends the run (`PacedSessionStalled`), and a session over another environment is refused (`PacedSessionMismatch`). Pacing changes only when sessions run, never what they produce: the paced log hashes equal the unpaced ones. A simulation portfolio gets 409 `not-a-replay` | Implemented | `unit/test_pacing.py::test_a_paced_run_writes_the_same_log_as_an_unpaced_one`, `::test_pausing_the_session_holds_the_portfolio_and_playing_releases_it`, `::test_the_run_stops_at_the_clock_and_goes_no_further`, `::test_the_heartbeat_keeps_a_waiting_run_alive`, `::test_a_session_over_another_environment_is_refused`; `api/test_runs_api.py::test_a_replay_run_can_be_paced_by_a_replay_session`, `::test_pacing_a_simulation_portfolio_is_409_not_a_replay` |
+| Tracing (I2-68) | OpenTelemetry in the service template (`qs_template.tracing`), off unless `QS_OTEL_ENDPOINT` names an OTLP/HTTP collector. FastAPI's own server span per request continues the caller's `traceparent`; the request middleware binds its trace id into the structured logs as `trace_id`; K3's `ServiceClient` sends `traceparent` on every service call; K1's worker runs each handler in a consumer span that continues the trace stored in the job payload (`_traceparent`), which trading adds to its `engine.run` and `engine.ensemble` jobs. So a run submit, the job it queues and the feed reads the job makes appear in one trace. Other services' jobs start their own trace: their idempotency checks compare stored payloads, so K1's `submit` does not add the key for them. DEV runs Jaeger (profile `tracing`, `TRACING=true` in `deploy/env/dev.env`) with the UI on the lab PC only, at `127.0.0.1:16686`; traces are kept in memory | Implemented | `libs/qs_template/tests/test_tracing.py` (request, service call and job share one trace; a failed job marks its span; off without an endpoint; the app's server span continues the caller's trace) |
 
 ## 5. Test results
 
 ### 5.1 Counts per level
 
-Test functions in `services/trading/tests/` after #165 (parametrised tests run as several
+Test functions in `services/trading/tests/` on `develop` at `4ad53db`, after A20 (parametrised tests run as several
 cases, so Jenkins reports more cases than functions):
 
 | Level | Folder | Files | Test functions | What it covers |
 |---|---|---|---|---|
-| Unit and fixture | `unit/` | 26 | 255 | Money, accounting, costs, slippage, execution rules, strategies, history view, hashing, verification, engine core and runner, projections, file and HTTP adapters, the DEV stand-in feed and its J2 parity, K6 run metrics, service tokens, deploy configuration, CLI, performance in memory |
+| Unit and fixture | `unit/` | 28 | 328 | Money, accounting, costs, slippage, execution rules, strategies, history view, hashing, verification, engine core and runner, projections, file and HTTP adapters, the DEV stand-in feed and its J2 parity, K6 run metrics, service tokens, deploy configuration, CLI, performance in memory, the ensemble distribution and paced runs (A20) |
 | Property (Hypothesis) | `property/` | 3 | 11 | Books balance after every fill, cash never negative, costs add up, slippage never favourable, limit respected, momentum cap, determinism per kind |
 | Contract | `contract/` | 3 | 41 | The tick contract (C1) and its fixtures (C3); the HTTP adapters against recorded feeds, including J2 parity with the file adapter |
 | Database (TimescaleDB) | `db/` | 8 | 55 | Guard trigger, revoked privileges, CHECKs, migration up/down/up, schema equals models, database isolation per service role, persisted run, crash-resume, rebuild, job failures, `instrument_ref`, A-NFR-01 |
-| API | `api/` | 14 | 65 | Role matrix per route, idempotent submit, one active run, paging, projections, rebuild, ops metrics, commit before response, Schemathesis contract (42 generated cases); `*_db.py` files on a real database |
-| Service and export | `test_service.py`, `test_openapi_export.py`, `test_dependency_scope.py` | 3 | 6 | Health, embedded worker and relay, the committed OpenAPI export, dependency scope |
-| **Total** | | **57** | **433** | |
+| API | `api/` | 16 | 74 | Role matrix per route, idempotent submit, one active run, paging, projections, rebuild, ops metrics, commit before response, ensembles, paced submit, Schemathesis contract (42 generated cases); `*_db.py` files on a real database |
+| Service and export | `test_service.py`, `test_openapi_export.py`, `test_dependency_scope.py`, `test_erd.py` | 4 | 8 | Health, embedded worker and relay, the committed OpenAPI export, dependency scope, the committed ERD |
+| **Total** | | **62** | **517** | |
 
 Line coverage of `qs_trading` in Jenkins, database tests included, is **95%** (3,608
 statements, 167 not run; build PR-139). Without the database tests it is 91%; the code that
@@ -469,7 +479,7 @@ Lane A rows, from the merged pull requests (to be confirmed by Ali before submis
 | Trading engine | Accounting core, execution, strategies, `trading_db`, engine job, projections and rebuild, trading API, HTTP feed adapters | #75, #87, #88, #89, #92, #96, #97, #100, #128 |
 | Trading pages | Five trading pages on the generated API client; the System page checks the trading service live | #130, #221 |
 | Quality | Trading live check, Playwright DEV gate and Lane A spine, TEST spine, DEV stand-in feed and live J2, live checks on the real market and simulation feeds, contract tests, coverage | #91, #101, #106, #110, #137, #139, #141, #142, #156, #159, #160, #163, #165, #192, #204, #208, #218 |
-| Delivery | Jenkins on the lab PC, content-hashed builds, deploy retries, database lock-down, webhook that follows the tunnel, CI network lock and test-container names, tunnel watchdog, service secrets, deploy timeout after the queue, Postgres connection limit, releases `v0.1.2` to `v0.1.7` | #84, #93, #94, #95, #98, #111, #126, #127, #149 to #152, #157, #164, #169, #172, #175, #182, #199, #206, #210, #212, #214 |
+| Delivery | Jenkins on the lab PC, content-hashed builds, deploy retries, database lock-down, webhook that follows the tunnel, CI network lock and test-container names, tunnel watchdog, service secrets, deploy timeout after the queue, Postgres connection limit, releases `v0.1.2` to `v0.1.7` and `v0.2.0` | #84, #93, #94, #95, #98, #111, #126, #127, #149 to #152, #157, #164, #169, #172, #175, #182, #199, #206, #210, #212, #214, #284 to #287 |
 
 ## 8. Tool use disclosure
 

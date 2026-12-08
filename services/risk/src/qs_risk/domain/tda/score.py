@@ -46,6 +46,10 @@ def scores(l1: list[float | None], step: int, skipped: list[str | None]) -> list
     variation in the trailing windows"``). A standard deviation needs two values, so fewer than
     two non-skipped earlier windows is also ``"insufficient history"``; this matters only when
     ``step >= 252``, where M is 1.
+
+    Reference: Gidea, M. and Katz, Y. (2018), "Topological data analysis of financial time
+    series: landscapes of crashes", Physica A 491, 820-834 (the L1 norm as the signal);
+    Lane C guide §7.7 (the z-score and logistic map).
     """
     _check(l1, step, skipped)
     trailing, needed = _trailing(step)
@@ -54,7 +58,13 @@ def scores(l1: list[float | None], step: int, skipped: list[str | None]) -> list
 
 def score_at(l1: list[float | None], step: int, skipped: list[str | None], i: int) -> Score:
     """The score of window ``i`` alone, by the rule of :func:`scores`: the same value, without
-    scoring every earlier window again. It reads only windows ``i - M`` to ``i``."""
+    scoring every earlier window again. It reads only windows ``i - M`` to ``i``.
+
+    ``score_i = 100 / (1 + exp(-z_i))`` with ``z_i = (L1_i - mean) / sd`` over the trailing
+    M windows.
+
+    Reference: Gidea and Katz (2018), Physica A 491, 820-834; Lane C guide §7.7.
+    """
     _check(l1, step, skipped)
     if not 0 <= i < len(l1):
         raise IndexError(f"window {i} is not in the {len(l1)} windows given")

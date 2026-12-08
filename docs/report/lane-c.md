@@ -11,7 +11,6 @@ assembly (C18).
 **Partial, and why.** Each item waits on work done on TEST or on the lab PC, which Ali runs:
 
 - **C-FR-18:** the TEST coverage report.
-- **C-FR-19:** the sign-in of the four TEST accounts.
 - **C-FR-20:** the planted-fault runs on DEV and TEST.
 - **C-FR-21:** the lab PC's specification for the performance table.
 - **C-NFR-15:** the page screenshot beside the prototype's.
@@ -250,7 +249,7 @@ Path conventions:
 | C-FR-16 | Seven stages from stored artifacts; viewers read only | Implemented (#248, #250) | `frontend/src/pages/tda/TdaAnalysis.test.tsx` (13 tests: each stage shows the artifact the server sent; "a viewer can open the page and has no start control"; loading, empty, running, failed, data, skipped-window, error and 403 states); `frontend/src/demo/permissions.test.ts` ("lets a viewer open the TDA page, which hides the start form without run_tda"); `frontend/e2e/dev-smoke/lane-c-tda.spec.ts` in the DEV gate, builds 150 to 156 |
 | C-FR-17 | Validation study | Implemented (#252): sensitivity, basket bootstrap, event study and both null models; nothing cut | `docs/report/tda-validation.md` from `services/risk/studies/tda_validation.py` (section 9); `test_validation_study.py::test_the_reduced_study_runs` |
 | C-FR-18 | 40 names (2015–2026) and 5 demo names (2019–2024) with prices | Partial: DEV done (#238); TEST is Ali's run. The 5 demo names are among the 40 and inside the range | `docs/report/data-coverage-dev.md` (3 Dec 2026): 40 of 40 names pass, 115,560 of 115,560 expected XNYS sessions present (100.00%), no missing adjusted close, no duplicate; `test_coverage_report.py` (8 tests). <needs: `docs/report/data-coverage-test.md`, from Ali's `coverage_report.py --env test` run> |
-| C-FR-19 | Demo accounts on TEST with the right roles | Partial. A design change: `test.admin`, `test.quant`, `test.analyst` and `test.viewer` are created by the platform's `seed-test-users` on every DEV and TEST deploy, not through the admin API. The password lives only in the encrypted secrets | <needs: Ali's sign-in as each `test.*` account on TEST, and the role and capabilities each gets from `GET /api/platform/auth/me`> |
+| C-FR-19 | Demo accounts on TEST with the right roles | Implemented. A design change: `test.admin`, `test.quant`, `test.analyst` and `test.viewer` are created by the platform's `seed-test-users` on every DEV and TEST deploy, not through the admin API. The password lives only in the encrypted secrets | The TEST gate signs in as each account on every TEST deploy and checks `GET /api/platform/auth/me` (`frontend/e2e/demo-spine/accounts.spec.ts`, #274). Jenkins `test` build 44 (6 Dec 2026, `8b0c3dc`): `test.admin` admin, 23 capabilities; `test.quant` quant, 17; `test.analyst` analyst, 10; `test.viewer` viewer, 4 (view alerts, dashboards, market data and reports); all four active, ranks in order |
 | C-FR-20 | Planted-fault report equals the stored expected report on TEST | Partial: the dataset, its tests and the comparison are merged (#254); the runs are Ali's | `contracts/fixtures/c22/QSFLT.json` (generated, seeded); `test_c22_dataset.py` (12 test functions, 19 cases: the faults sit where the market's rules plant them, and the market's gate catches each by its own rule); `services/risk/studies/c22/compare.py`. The rules themselves are proved locally by `services/market/tests/realdata/test_faults_in_real_data.py`, which CI skips because its vendor corpus is not committed. <needs: `contracts/fixtures/c22/expected-report.json` from Ali's DEV run> <needs: Ali's TEST run id, its date and the comparison's "0 differences"> |
 | C-FR-21 | Performance claims with p50, p95 and confidence intervals | Partial (#256): every claim measured; the host line is missing | `docs/report/performance.md` from `services/risk/studies/performance.py`: n = 30 per claim (10 for the full TDA run), p50, p95 and a 2,000-resample seeded bootstrap 95% interval, DEV build 153, 5 Dec 2026 (section 11); `test_performance_study.py` (7 tests). <needs: the lab PC's CPU, cores, RAM and OS, from Ali> |
 | C-FR-22 | Report evidence generated from the project | Partial: the ERDs, diagrams and tables are generated or built from the repository; the no-placeholder check still finds the gaps listed at the end | ERD tests of market, simulation, trading and risk (`services/*/tests/test_erd.py`, 2 each) pass on `develop` at `2913c4b`; `docs/report/iteration2-report.md` (design-evolution table from `docs/adr/`); `docs/diagrams/engine-sequence.md`, `docs/diagrams/job-states.md` |
@@ -279,7 +278,7 @@ Path conventions:
 
 | | Implemented | Partial | Pending | Total |
 |---|---|---|---|---|
-| C-FR | 17 | 5 | 0 | 22 |
+| C-FR | 18 | 4 | 0 | 22 |
 | C-NFR | 15 | 0 | 0 | 15 |
 
 Partial: C-FR-18, 19, 20, 21 and 22, each for the reason in its row.
@@ -578,9 +577,7 @@ Every `<needs: ...>` above, in one list:
 
 1. **C-FR-18 and section 10:** `docs/report/data-coverage-test.md`, from Ali's
    `coverage_report.py --env test` run.
-2. **C-FR-19:** Ali's sign-in as each `test.*` account on TEST, with the role and capabilities from
-   `GET /api/platform/auth/me`.
-3. **C-FR-20 and section 10:** `contracts/fixtures/c22/expected-report.json`, from Ali's DEV run.
-4. **C-FR-20 and section 10:** Ali's TEST run id, its date and the comparison's "0 differences".
-5. **C-FR-21 and section 11:** the lab PC's CPU, cores, RAM and OS. Then
+2. **C-FR-20 and section 10:** `contracts/fixtures/c22/expected-report.json`, from Ali's DEV run.
+3. **C-FR-20 and section 10:** Ali's TEST run id, its date and the comparison's "0 differences".
+4. **C-FR-21 and section 11:** the lab PC's CPU, cores, RAM and OS. Then
    `python -m studies.performance --render-only` rewrites the host line with no new measurement.

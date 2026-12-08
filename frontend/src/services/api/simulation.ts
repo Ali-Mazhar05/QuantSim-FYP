@@ -14,6 +14,7 @@ export type RunCreate = Schemas['RunCreate']
 export type CalibrationCreate = Schemas['CalibrationCreate']
 export type Quantiles = Schemas['QuantilesOut']
 export type Scenario = Schemas['ScenarioOut']
+export type RunLimits = Schemas['RunLimits']
 export type ModelName = Run['model']
 
 const BASE = '/api/simulation'
@@ -156,3 +157,6 @@ export async function ensureCalibrations(options: EnsureOptions): Promise<string
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** A run id is a UUID; anything else (the prototype's `1042`) names no run, so no request is made. */
 export const isRunId = (id: string | undefined): id is string => id !== undefined && UUID.test(id)
+
+export const getRunLimits = (options: RequestOptions = {}): Promise<RunLimits> =>
+  apiGet(`${BASE}/limits`, options)

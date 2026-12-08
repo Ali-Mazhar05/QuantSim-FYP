@@ -16,9 +16,11 @@ The report has two parts:
 the faculty template used for the Mid Report, converted to PDF the way the Mid Report was.
 <needs: the faculty template of the Mid Report, and how it was converted to PDF, from Ali>
 
-**Final chapters.** Lane A's chapter is dated 25 Nov 2026 and Lane B's 22 Nov 2026. Their figures
-below are quoted as the chapters state them. <needs: Ali's confirmation that `lane-a.md` is
-final> <needs: Afnan's confirmation that `lane-b.md` is final>
+**Final chapters.** Lane A's chapter is final as of `develop` at `4ad53db` (6 Dec 2026), A20
+included; its test counts were brought up to that commit. Lane B's chapter is dated 22 Nov 2026;
+its requirement rows were brought up to the evidence on 6 Dec 2026 (B-FR-21, B-NFR-03, 10, 12, 13,
+14 and 16). Their other figures are quoted as the chapters state them. <needs: Afnan's
+confirmation that `lane-b.md` is final>
 
 # Part I: Cross-lane items
 
@@ -31,26 +33,23 @@ The totals of the three traceability tables, each lane in its own chapter's lege
 
 | Table | Source | Implemented or pass | Partial | Pending or not proved | Rows |
 |---|---|---|---|---|---|
-| A-FR | `lane-a.md` 4.1 | 21 | 1 | 0 | 22 |
+| A-FR | `lane-a.md` 4.1 | 22 | 0 | 0 | 22 |
 | A-NFR | `lane-a.md` 4.2 | 17 | 0 | 0 | 17 |
-| B-FR | `lane-b.md` 4.1 | 19 | 2 | 0 | 21 |
-| B-NFR | `lane-b.md` 4.2 | 10 | 5 | 1 | 16 |
-| C-FR | `lane-c.md` 7.1 | 17 | 5 | 0 | 22 |
+| B-FR | `lane-b.md` 4.1 | 20 | 1 | 0 | 21 |
+| B-NFR | `lane-b.md` 4.2 | 16 | 0 | 0 | 16 |
+| C-FR | `lane-c.md` 7.1 | 18 | 4 | 0 | 22 |
 | C-NFR | `lane-c.md` 7.2 | 15 | 0 | 0 | 15 |
-| **All functional** | | **57** | **8** | **0** | **65** |
-| **All non-functional** | | **42** | **5** | **1** | **48** |
-| **All** | | **99** | **13** | **1** | **113** |
+| **All functional** | | **60** | **5** | **0** | **65** |
+| **All non-functional** | | **48** | **0** | **0** | **48** |
+| **All** | | **108** | **5** | **0** | **113** |
 
 What is still partial or not proved, by lane:
 
-- **Lane A:** A-FR-22, the `v0.2.0` promotion to `main`, held for the 23 Dec release.
+- **Lane A:** none. A-FR-22's `v0.2.0` release reached PROD and was tagged on 6 Dec 2026.
 - **Lane B:**
-  - B-FR-07: the live stream, cut by design.
-  - B-FR-21: the spine on TEST, not run when the chapter was written.
-  - B-NFR-03, 10, 12, 13 and 14.
-  - B-NFR-16 (not proved): three consecutive green spine runs.
+  - B-FR-07: the live stream, cut by design (the Replay page polls).
 - **Lane C:**
-  - C-FR-18, 19 and 20: TEST evidence from Ali.
+  - C-FR-18 and 20: TEST evidence from Ali.
   - C-FR-21: the host line.
   - C-FR-22: this report's gaps.
 
@@ -79,7 +78,10 @@ The results are from `uv run --frozen pytest tests/test_erd.py` in each service 
 one-transaction-per-session store, to the events and projections. Its sources are listed in the
 file.
 
-<needs: Ali's review of the engine sequence diagram against the code>
+Reviewed against the code on `develop` at `4ad53db` (6 Dec 2026). The submit, the claim, the
+activation and resume, the one-transaction-per-session store, the outbox events and the job's
+ending match the code. The review added the paced-run wait before each session (A20), and notes on
+the ensemble job and tracing.
 
 ## 4. Job state diagram
 
@@ -89,9 +91,12 @@ file.
 - `queued` → `running` → `succeeded` or `failed`;
 - a lease lost and reclaimed;
 - attempts and fencing;
-- how trading and risk end a job that cannot succeed.
+- how trading, simulation and risk end a job that cannot succeed.
 
-<needs: Ali's review of the job state diagram against the code>
+Reviewed against `libs/qs_template/src/qs_template/jobs.py` on `develop` at `4ad53db` (6 Dec
+2026). The states, the claim rule (oldest claimable, `SKIP LOCKED`, last-attempt expiry marked
+failed first), the fencing of heartbeat, complete and fail, and the defaults (60 s lease, 3
+attempts) match the code. The review added the `engine.ensemble` kind and the simulation row.
 
 ## 5. Design evolution
 
@@ -157,7 +162,7 @@ The figures are as each chapter states them, with its own date and build.
 
 | Lane | What | Result | Source |
 |---|---|---|---|
-| A | Trading service | 433 test functions in 57 files (after #165): unit 255, property 11, contract 41, database 55, API 65, service 6 | `lane-a.md` 5.1 |
+| A | Trading service | 517 test functions in 62 files (`4ad53db`): unit 328, property 11, contract 41, database 55, API 74, service and export 8 | `lane-a.md` 5.1 |
 | A | Coverage of `qs_trading` | 95% (3,608 statements, 167 not run; build PR-139) | `lane-a.md` 5.1 |
 | A | Engine, submit and reads on DEV | 40 × 252 momentum in 4.0 s; 100 submits p95 5 ms; 100 reads p95 6 ms (develop build 109) | `lane-a.md` 5.3 |
 | A | Determinism live | J2 parity on DEV (builds 109, 127, 131); both lanes' spines passed on TEST (build 39) | `lane-a.md` 5.2, 5.4, 4.2 |
@@ -226,10 +231,7 @@ Every `<needs: ...>` in this report, in one list. The no-placeholder check (`gre
 `lane-c.md` are filled:
 
 1. The faculty template of the Mid Report, and how it was converted to PDF (Ali).
-2. Confirmation that `lane-a.md` is final (Ali).
-3. Confirmation that `lane-b.md` is final (Afnan).
-4. A review of `docs/diagrams/engine-sequence.md` against the code (Ali).
-5. A review of `docs/diagrams/job-states.md` against the code (Ali).
-6. Ali's GenAI and tool disclosure.
-7. Afnan's GenAI and tool disclosure.
-8. Afnan's member rows for Tables 12 and 25.
+2. Confirmation that `lane-b.md` is final (Afnan).
+3. Ali's GenAI and tool disclosure.
+4. Afnan's GenAI and tool disclosure.
+5. Afnan's member rows for Tables 12 and 25.
