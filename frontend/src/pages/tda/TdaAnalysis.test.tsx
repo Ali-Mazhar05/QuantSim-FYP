@@ -562,7 +562,14 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
         score: 68.702,
         reason: null,
         flaggedAt: '2025-04-23',
+        flaggedCount: 1,
         windowLength: 60,
+        analysisLabel: '8 names, 2025-01-02 to 2025-04-30',
+        completedAt: '2026-12-04T10:00:03Z',
+        loops: 3,
+        loopsBefore: 2,
+        distance: 0.002943,
+        threshold: 0.005334,
       }),
     )
     await moveTo('0.5')
@@ -575,6 +582,71 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
         flaggedAt: null,
       }),
     )
+  })
+
+  it('the homology stage lists every loop of the window and draws one at its own birth', async () => {
+    await openAt(4)
+    const table = await screen.findByTestId('loop-table')
+    const rows = within(table).getAllByTestId('loop-row')
+    expect(rows).toHaveLength(3)
+    // at the default 1.250 every loop of window 5 is born and filled in
+    expect(rows[0]).toHaveTextContent('Loop 11.1161.138born and filled in by ε')
+    await userEvent.click(within(rows[0]).getByRole('button', { name: 'Show loop 1' }))
+    const view = await screen.findByTestId('loop-view')
+    expect(view).toHaveTextContent('Loop 1 drawn in the complex at its own birth, 1.116')
+    expect(await within(view).findByTestId('loop-list')).toHaveTextContent('SPY → AMZN → JPM → GOOGL → SPY')
+    expect(complexRequests).toContain(`${W5}@1.116482`)
+    // the analysis ε is unchanged
+    expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.25')
+    expect(useDemoStore.getState().tdaChoice.scale).toBeNull()
+  })
+
+  it('a window with no loop says so and offers the nearest window with loops at ε', async () => {
+    server.use(
+      http.get(`${ONE}/windows/:wid/diagram`, ({ params }) =>
+        HttpResponse.json({ window_id: params.wid, h0: [[0, 0.9]], h1: [], h0_essential: 1 }),
+      ),
+    )
+    await openAt(4)
+    expect(await screen.findByTestId('no-h1')).toHaveTextContent('No loop forms in this window at any scale')
+    // window 5 itself has loops born by the default ε in the signal, so no jump is offered
+    expect(screen.queryByRole('button', { name: /^Go to window/ })).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Window'), WINDOW_IDS[3])
+    await userEvent.click(await screen.findByRole('button', { name: 'Go to window #2, which has loops at this ε' }))
+    expect(screen.getByLabelText('Window')).toHaveValue(WINDOW_IDS[2])
+  })
+
+  it('the signal stage explains the score by what changed in the loops', async () => {
+    await openAt(6)
+    const changed = await screen.findByTestId('what-changed')
+    expect(changed).toHaveTextContent('Loops born by ε2 → 3')
+    expect(changed).toHaveTextContent('Their total persistence0.04628 → 0.02697')
+    expect(changed).toHaveTextContent('Landscape distance0.002943 (flag threshold 0.005334)')
+    expect(screen.getByTestId('what-changed-reading')).toHaveTextContent(
+      'The loop structure moved less than the flag threshold, so no regime shift is flagged here. Against the trailing year of window-to-window moves, this one scores 68.7 / 100',
+    )
+
+    // at 1.3 the flagged window #4: one loop became two and the landscape moved past the threshold
+    await moveTo('1.3')
+    await userEvent.click(await screen.findByRole('button', { name: 'Show the flagged window #4' }))
+    await waitFor(() => expect(screen.getByTestId('what-changed')).toHaveTextContent('Loops born by ε1 → 2'))
+    expect(screen.getByTestId('what-changed-reading')).toHaveTextContent(
+      'The loop structure moved past the flag threshold, so this window is flagged as a regime shift: the way these assets move together reorganised between the windows ending 2025-04-16 and 2025-04-23.',
+    )
+    expect(screen.getByTestId('score')).toHaveTextContent('100.0')
+  })
+
+  it('the signal stage charts every window at ε, marks the flagged ones, and selects one on click', async () => {
+    await openAt(6)
+    const chart = await screen.findByTestId('shift-chart')
+    expect(within(chart).getAllByTestId('shift-window')).toHaveLength(6)
+    expect(within(chart).getAllByTestId('shift-flag')).toHaveLength(1)
+    const columns = within(chart).getAllByTestId('shift-window')
+    expect(columns[4].querySelector('title')).toHaveTextContent(
+      'Window ending 2025-04-23: regime shift no score (no variation in the trailing windows); 2 loops born by ε; flagged as a regime shift',
+    )
+    fireEvent.click(columns[3])
+    expect(screen.getByLabelText('Window')).toHaveValue(WINDOW_IDS[3])
   })
 
   it('publishes nothing before the signal stage is reached', async () => {

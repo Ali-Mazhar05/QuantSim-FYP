@@ -38,6 +38,8 @@ interface TdaWindow {
 interface WindowSignal {
   window_id: string
   window_end: string
+  loops: number | null
+  landscape_distance: number | null
   flagged: boolean
   shift: number | null
   shift_reason: string | null
@@ -225,6 +227,16 @@ export async function laneCTda(page: Page, request: APIRequestContext): Promise<
     await expect(panel.getByTestId('diagram-counts')).toContainText(
       `${diagram.h0.length} components (H0) and ${diagram.h1.length} loops (H1)`,
     )
+    // every stored loop is listed, and the first is drawn at its own birth, as the API computes it
+    if (diagram.h1.length === 0) {
+      await expect(panel.getByTestId('no-h1')).toBeVisible()
+    } else {
+      await expect(panel.getByTestId('loop-row')).toHaveCount(diagram.h1.length)
+      await panel.getByRole('button', { name: 'Show loop 1', exact: true }).click()
+      const birth = diagram.h1[0][0]
+      const atBirth = await getJson<Complex>(request, `${base}/windows/${tw.id}/complex?scale=${birth}`, headers)
+      await expect(panel.getByTestId('loop-view').getByTestId('complex-summary')).toHaveText(summary(atBirth))
+    }
   })
 
   await test.step('6: the persistence landscape at ε, a curve per level and the API\'s norms', async () => {
@@ -247,6 +259,13 @@ export async function laneCTda(page: Page, request: APIRequestContext): Promise<
       await expect(panel.getByTestId('score')).toHaveText(`${row.shift.toFixed(1)} / 100`)
     } else {
       await expect(panel.getByTestId('score-reason')).toContainText(row.shift_reason ?? '')
+    }
+    // every window charted, the flagged ones marked, and the loop change behind this one's score
+    await expect(panel.getByTestId('shift-window')).toHaveCount(signal.windows.length)
+    await expect(panel.getByTestId('shift-flag')).toHaveCount(signal.windows.filter((w) => w.flagged).length)
+    const before = signal.windows[signal.windows.indexOf(row) - 1]
+    if (before?.loops != null && row.loops !== null && row.landscape_distance !== null) {
+      await expect(panel.getByTestId('what-changed')).toContainText(`Loops born by ε${before.loops} → ${row.loops}`)
     }
     const flagged = signal.windows.filter((w) => w.flagged && w.window_end <= row.window_end).at(-1)
     if (flagged) await expect(panel.getByText(`Regime shift ${flagged.window_end}`)).toBeVisible()

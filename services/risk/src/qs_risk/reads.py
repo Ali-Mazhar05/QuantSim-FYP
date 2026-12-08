@@ -448,6 +448,8 @@ async def get_signal(
                 window_id=w.id,
                 window_end=w.end_date,
                 l1=r.l1,
+                loops=r.loops,
+                persistence=r.persistence,
                 complexity=r.complexity.value,
                 complexity_reason=r.complexity.reason,
                 landscape_distance=None if t is None else t.distance,
