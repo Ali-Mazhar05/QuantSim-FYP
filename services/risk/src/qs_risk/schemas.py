@@ -212,6 +212,46 @@ class LandscapeOut(BaseModel):
     l2: float = Field(description="L2 norm of the landscape")
 
 
+class LoopOut(BaseModel):
+    """An H1 feature alive at the chosen scale and one cycle of assets that represents it."""
+
+    birth: float = Field(description="Length of the edge whose entry created the loop")
+    death: float = Field(description="Length of the edge whose entry closed it")
+    cycle: list[int] = Field(
+        description="Indices into symbols, in order round the loop, starting with the edge "
+        "that created it; empty if no cycle could be traced"
+    )
+
+
+class ComplexOut(BaseModel):
+    """A window's Vietoris-Rips complex at one scale, computed from its stored distance matrix
+    (C-FR-23)."""
+
+    model_config = _example(
+        {
+            "window_id": EXAMPLE_WINDOW,
+            "scale": 1.2,
+            "symbols": ["AAPL", "MSFT", "JPM", "XOM"],
+            "edges": [[0, 1], [0, 3], [1, 2], [2, 3]],
+            "triangles": [],
+            "components": 1,
+            "loops": [{"birth": 1.0, "death": 1.414, "cycle": [0, 1, 2, 3]}],
+        }
+    )
+
+    window_id: uuid.UUID
+    scale: float = Field(description="The filtration scale epsilon, a distance in [0, 2]")
+    symbols: list[str]
+    edges: list[list[int]] = Field(description="Pairs of symbol indices with D <= scale")
+    triangles: list[list[int]] = Field(
+        description="Triples of symbol indices whose three distances are all <= scale"
+    )
+    components: int = Field(description="Connected components at the scale (Betti 0)")
+    loops: list[LoopOut] = Field(
+        description="H1 features alive at the scale (birth <= scale < death): Betti 1"
+    )
+
+
 class ScoreOut(BaseModel):
     """One window's score, or the reason it has none."""
 

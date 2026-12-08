@@ -414,6 +414,116 @@
         "title": "BettiOut",
         "type": "object"
       },
+      "ComplexOut": {
+        "description": "A window's Vietoris-Rips complex at one scale, computed from its stored distance matrix\n(C-FR-23).",
+        "example": {
+          "components": 1,
+          "edges": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "loops": [
+            {
+              "birth": 1.0,
+              "cycle": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "death": 1.414
+            }
+          ],
+          "scale": 1.2,
+          "symbols": [
+            "AAPL",
+            "MSFT",
+            "JPM",
+            "XOM"
+          ],
+          "triangles": [],
+          "window_id": "7e1d2c3b-4a5f-4e6d-8c7b-9a0f1e2d3c4b"
+        },
+        "properties": {
+          "components": {
+            "description": "Connected components at the scale (Betti 0)",
+            "title": "Components",
+            "type": "integer"
+          },
+          "edges": {
+            "description": "Pairs of symbol indices with D <= scale",
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "loops": {
+            "description": "H1 features alive at the scale (birth <= scale < death): Betti 1",
+            "items": {
+              "$ref": "#/components/schemas/LoopOut"
+            },
+            "title": "Loops",
+            "type": "array"
+          },
+          "scale": {
+            "description": "The filtration scale epsilon, a distance in [0, 2]",
+            "title": "Scale",
+            "type": "number"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Symbols",
+            "type": "array"
+          },
+          "triangles": {
+            "description": "Triples of symbol indices whose three distances are all <= scale",
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Triangles",
+            "type": "array"
+          },
+          "window_id": {
+            "format": "uuid",
+            "title": "Window Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_id",
+          "scale",
+          "symbols",
+          "edges",
+          "triangles",
+          "components",
+          "loops"
+        ],
+        "title": "ComplexOut",
+        "type": "object"
+      },
       "DiagramOut": {
         "description": "A window's persistence pairs: finite pairs only, with death after birth.",
         "example": {
@@ -648,6 +758,36 @@
           "l2"
         ],
         "title": "LandscapeOut",
+        "type": "object"
+      },
+      "LoopOut": {
+        "description": "An H1 feature alive at the chosen scale and one cycle of assets that represents it.",
+        "properties": {
+          "birth": {
+            "description": "Length of the edge whose entry created the loop",
+            "title": "Birth",
+            "type": "number"
+          },
+          "cycle": {
+            "description": "Indices into symbols, in order round the loop, starting with the edge that created it; empty if no cycle could be traced",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Cycle",
+            "type": "array"
+          },
+          "death": {
+            "description": "Length of the edge whose entry closed it",
+            "title": "Death",
+            "type": "number"
+          }
+        },
+        "required": [
+          "birth",
+          "death",
+          "cycle"
+        ],
+        "title": "LoopOut",
         "type": "object"
       },
       "Problem": {
@@ -1690,6 +1830,119 @@
           }
         },
         "summary": "Betti",
+        "tags": [
+          "tda"
+        ]
+      }
+    },
+    "/api/risk/tda/analyses/{analysis_id}/windows/{window_id}/complex": {
+      "get": {
+        "description": "The window's complex at ``scale``: its edges, filled triangles, components, and the\nloops (H1) alive there, each with one cycle of assets (C-FR-23).",
+        "operationId": "complex_at_scale_api_risk_tda_analyses__analysis_id__windows__window_id__complex_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Analysis Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filtration scale",
+            "in": "query",
+            "name": "scale",
+            "required": true,
+            "schema": {
+              "description": "Filtration scale",
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "title": "Scale",
+              "type": "number"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplexOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Complex At Scale",
         "tags": [
           "tda"
         ]
