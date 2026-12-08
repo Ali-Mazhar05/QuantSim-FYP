@@ -61,8 +61,10 @@ export default function CreateMarketEnvironment() {
     setSelected((s) => (s.includes(sym) ? s.filter((x) => x !== sym) : [...s, sym]))
   }
 
-  // The preview is the first selected instrument's series over the data window
-  const reference = instruments?.find((i) => i.symbol === selected[0])
+  // The preview is the picked instrument's series over the data window, else the first selected one's
+  const [picked, setPicked] = useState<string | undefined>(undefined)
+  const previewed = picked && selected.includes(picked) ? picked : selected[0]
+  const reference = instruments?.find((i) => i.symbol === previewed)
   const referenceId = reference?.id
   const referenceSymbol = reference?.symbol
   useEffect(() => {
@@ -204,7 +206,27 @@ export default function CreateMarketEnvironment() {
             </div>
           </dl>
         </Panel>
-        <Panel title="Preview" subtitle={`${referenceSymbol ?? '—'} — reference series`}>
+        <Panel
+          title="Preview"
+          subtitle={`${referenceSymbol ?? '—'} — reference series`}
+          action={
+            selected.length > 1 ? (
+              <select
+                aria-label="Preview instrument"
+                data-testid="preview-instrument"
+                className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-xs"
+                value={previewed}
+                onChange={(e) => setPicked(e.target.value)}
+              >
+                {selected.map((symbol) => (
+                  <option key={symbol} value={symbol}>
+                    {symbol}
+                  </option>
+                ))}
+              </select>
+            ) : undefined
+          }
+        >
           {chart}
         </Panel>
       </div>
