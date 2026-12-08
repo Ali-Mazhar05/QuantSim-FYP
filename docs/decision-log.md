@@ -814,3 +814,28 @@ plan and lane guides (**Plan**), the ingestion plan (`docs/ingestion-plan.md`), 
   `libs/qs_template/tests/test_remote_call_guards.py`.
 - **If changed:** budgets and breaker thresholds are constructor arguments (`budget=`, `breaker=`) of
   `ClientCredentialsToken` and `JwksCache`.
+
+### DL-054 The filtration scale ε is one slider across three stages, and the service draws the complex
+
+- **Asked:** the TDA page's threshold slider sat on the complex stage only, reset on every window, and the
+  page drew the network by comparing distances itself. Users could not see the loops (H1) the homology
+  stage counts, nor where a scale falls on the diagram, the Betti curves or the landscape. Where should ε
+  live, and who computes what is drawn at it?
+- **Decided:** ε is one value shared by the complex, persistent homology and landscape stages (C-FR-23). Each
+  window starts at its default (the birth of its most persistent loop, else the median H0 death); once the
+  user moves ε it is kept across windows until "Use this window's default" or a new analysis. The risk
+  service computes the complex at ε from the stored distance matrix (`GET .../windows/{id}/complex?scale=`,
+  `qs_risk.domain.tda.filtration.complex_at`): edges, filled triangles, components and each H1 feature alive
+  there with one cycle of assets through the edge that created it (giotto-ph `return_generators`). Every
+  comparison uses the distances in single precision, as giotto-ph's filtration and the stored diagram do, so
+  the loops equal the stored H1 pairs alive at ε and a loop is alive at its stored birth. The page marks ε on
+  the diagram, the Betti curves and the landscape, and reads λ1 to λ5 at the grid point nearest ε.
+- **Why:** keeping ε across windows lets a user watch one scale change through time, which is the point of a
+  rolling analysis (decided by Lane C, 8 Dec 2026). The complex is computed in the service so the page still
+  computes no statistic (C-FR-16); it is the one read that computes, cheap at 40 names (one Rips run of
+  dimension 1), and never stored because it depends on ε.
+- **Affects:** `services/risk/src/qs_risk/domain/tda/filtration.py`, `reads.py` (`get_complex`), `api_tda.py`,
+  `schemas.py` (`ComplexOut`, `LoopOut`); `frontend/src/pages/tda/TdaAnalysis.tsx`, `hooks/useTda.ts`
+  (`useComplex`), the chart components' optional props; ADR 06 (second Lane C amendment).
+- **If changed:** a loop representative other than the shortest cycle through the birth edge is a change to
+  `_shortest_cycle`; resetting ε per window is the page's `epsilon` state.

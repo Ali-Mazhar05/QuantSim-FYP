@@ -3,7 +3,8 @@
 // at window 60 and step 5 (every DEV deploy's risk live check leaves one), or starts one over
 // the last 18 months and waits up to 120 s; it never waits for a 40-name run. Then it opens the
 // page, selects that analysis, steps through the seven stages checking each chart has drawn
-// what the API stored for the chosen window, and checks the score shown is the API's.
+// what the API stored for the chosen window, checks the complex drawn at the default ε and at a
+// moved ε is the one the API computes, and checks the score shown is the API's.
 //
 // The viewer rules are proved by the page's unit tests (src/pages/tda/TdaAnalysis.test.tsx).
 
@@ -39,7 +40,37 @@ interface Score {
   reason: string | null
 }
 
+interface Complex {
+  scale: number
+  edges: number[][]
+  triangles: number[][]
+  components: number
+  loops: { birth: number; death: number; cycle: number[] }[]
+}
+
 type Headers = Record<string, string>
+
+/** The page's default ε: the birth of the most persistent loop, else the median finite H0 death. */
+function defaultScale(diagram: { h0: number[][]; h1: number[][] }): number {
+  if (diagram.h1.length > 0) {
+    return diagram.h1.reduce((best, pair) => (pair[1] - pair[0] > best[1] - best[0] ? pair : best))[0]
+  }
+  const deaths = diagram.h0.map((pair) => pair[1]).sort((a, b) => a - b)
+  if (deaths.length === 0) return 0
+  const mid = Math.floor(deaths.length / 2)
+  return deaths.length % 2 ? deaths[mid] : (deaths[mid - 1] + deaths[mid]) / 2
+}
+
+const count = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
+
+/** The sentence the page writes under the complex. */
+function summary(c: Complex): string {
+  return (
+    `At ε = ${c.scale.toFixed(3)}: ${count(c.edges.length, 'edge', 'edges')}, ` +
+    `${count(c.triangles.length, 'filled triangle', 'filled triangles')}, ` +
+    `${count(c.components, 'component', 'components')} (β0) and ${count(c.loops.length, 'loop', 'loops')} (β1).`
+  )
+}
 
 async function getJson<T>(request: APIRequestContext, url: string, headers: Headers): Promise<T> {
   const response = await request.get(url, { headers })
@@ -169,11 +200,22 @@ export async function laneCTda(page: Page, request: APIRequestContext): Promise<
     await expect(drawn(stagePanel(main, 'Distance Matrix'), 'rect')).toHaveCount(n * n)
   })
 
-  await test.step('4: the Rips complex, one node per name', async () => {
+  await test.step('4: the Rips complex, one node per name, as the API computes it at ε', async () => {
     await next(page, 'Build Complex')
     const panel = stagePanel(main, 'Vietoris–Rips Complex')
     await expect(drawn(panel, 'circle')).toHaveCount(n)
-    await expect(panel.getByRole('slider')).toBeVisible()
+    const slider = panel.getByRole('slider')
+    await expect(slider).toBeVisible()
+    // The page starts at the window's default ε (C-FR-23), then at a scale the user picks
+    for (const scale of [defaultScale(diagram), 1.5]) {
+      if (scale === 1.5) await slider.fill('1.5')
+      const complex = await getJson<Complex>(request, `${base}/windows/${tw.id}/complex?scale=${scale}`, headers)
+      await expect(panel.getByTestId('complex-summary')).toHaveText(summary(complex))
+      await expect(panel.getByTestId('complex-edge')).toHaveCount(complex.edges.length)
+      if (complex.loops.length > 0) await expect(panel.getByTestId('loop-list').getByRole('listitem')).toHaveCount(complex.loops.length)
+      else await expect(panel.getByTestId('no-loop')).toBeVisible()
+    }
+    await panel.getByRole('button', { name: "Use this window's default" }).click()
   })
 
   await test.step('5: the persistence diagram, a point per stored pair', async () => {

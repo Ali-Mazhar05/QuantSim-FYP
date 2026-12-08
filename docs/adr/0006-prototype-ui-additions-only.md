@@ -20,3 +20,5 @@ The prototype pages are already approved as the product's look. Iteration 2 wire
 - Controls are disabled with a readable explanation for roles that lack the capability.
 
 **Amendment (Lane C), 2026-12-02.** On the TDA Analysis page only, Lane C may add an analysis picker, a window picker, a start form and a threshold slider on stage 4. They let users choose which stored analysis and window to view, start an analysis and explore the Vietoris–Rips threshold. All four use the prototype's existing styles, and the rest of the page layout stays as it is.
+
+**Amendment (Lane C), 2026-12-08.** The stage 4 threshold slider becomes the filtration scale ε, shown on stages 4, 5 and 6 (complex, persistent homology, landscape) and shared by them, with a button that returns it to the window's default. Inside those panels Lane C may add: the complex the risk service computes at ε, with filled triangles and the loops alive there traced and listed (stages 4 and 5); a marker at ε on the persistence diagram, the Betti curves and the landscape; and the landscape's λ1 to λ5 read at ε (C-FR-23, DL-054). They use the prototype's existing styles, and the page layout stays as it is.

@@ -7,6 +7,7 @@ import {
   type ArtifactKind,
   getAnalysis,
   getArtifact,
+  getComplex,
   getScores,
   getTransitions,
   isFinished,
@@ -95,6 +96,27 @@ export function useArtifact<K extends ArtifactKind>(
     queryFn: ({ signal }) => getArtifact(id as string, windowId as string, kind, { signal }),
     enabled: signedIn && Boolean(id) && Boolean(windowId) && enabled,
     staleTime: Infinity,
+  })
+  return view(query)
+}
+
+/** The slider reads the complex this long after it stops moving, not at every step it passes. */
+export const COMPLEX_DEBOUNCE_MS = 200
+
+/**
+ * One window's complex at the scale ε, computed by the service from the stored distance matrix.
+ * The page passes ε once the slider has settled (COMPLEX_DEBOUNCE_MS). Until the new complex
+ * arrives the last one of the same window stays drawn (never another window's: its assets may
+ * differ). A complex never changes, so each is read once.
+ */
+export function useComplex(id: string | undefined, windowId: string | undefined, scale: number, enabled = true) {
+  const signedIn = useDemoStore((s) => s.authenticated)
+  const query = useQuery({
+    queryKey: riskKeys.complex(id ?? '', windowId ?? '', scale),
+    queryFn: ({ signal }) => getComplex(id as string, windowId as string, scale, { signal }),
+    enabled: signedIn && Boolean(id) && Boolean(windowId) && enabled,
+    staleTime: Infinity,
+    placeholderData: (previous) => (previous?.window_id === windowId ? previous : undefined),
   })
   return view(query)
 }
