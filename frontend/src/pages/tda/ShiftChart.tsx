@@ -1,9 +1,10 @@
 // Every window of the analysis at ε (C-FR-24): the regime-shift score, and beneath it the loops
 // (H1) born by ε that the score is built from, on one shared time axis. Two measures with different
-// ranges, so each gets its own row rather than a second y-axis. Flagged windows carry a triangle and
-// the word "shift" as well as a colour; the window shown on the page is a dashed line. Every window
-// is a hover target with its values, and a click selects it. Values are drawn exactly as the risk
-// service sent them; nothing is computed here (C-FR-16).
+// ranges, so each gets its own row rather than a second y-axis. Each row's title sits in its own
+// band above the plot, and flagged windows are marked in a strip of their own above the score, so
+// no line runs through a label or a mark. The window shown on the page is a dashed line. Every
+// window is a hover target with its values, and a click selects it. Values are drawn exactly as the
+// risk service sent them; nothing is computed here (C-FR-16).
 
 import type { WindowSignal } from '../../services/api/risk'
 
@@ -11,7 +12,9 @@ const WIDTH = 600
 const ROW = 90
 const PAD_LEFT = 32
 const PAD_RIGHT = 8
-const GAP = 22
+const GAP = 18
+const TITLE = 16
+const FLAGS = 12
 
 const SHIFT_COLOR = 'var(--color-accent-strong)'
 const LOOP_COLOR = 'var(--color-risk-high)'
@@ -38,6 +41,24 @@ function describe(w: WindowSignal): string {
   return `Window ending ${w.window_end}: regime shift ${shift}; ${loops} born by ε${w.flagged ? '; flagged as a regime shift' : ''}`
 }
 
+function Axis({ top, max, title, titleY }: { top: number; max: number; title: string; titleY: number }) {
+  return (
+    <>
+      <text x={PAD_LEFT} y={titleY} fontSize={10} fill="var(--color-text-secondary)">
+        {title}
+      </text>
+      <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={top} y2={top} stroke="var(--color-border)" />
+      <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={top + ROW} y2={top + ROW} stroke="var(--color-border-strong)" />
+      <text x={PAD_LEFT - 6} y={top + 4} fontSize={10} textAnchor="end" fill="var(--color-text-muted)">
+        {max}
+      </text>
+      <text x={PAD_LEFT - 6} y={top + ROW} fontSize={10} textAnchor="end" fill="var(--color-text-muted)">
+        0
+      </text>
+    </>
+  )
+}
+
 export default function ShiftChart({
   windows,
   selected,
@@ -50,10 +71,11 @@ export default function ShiftChart({
   const n = windows.length
   const step = (WIDTH - PAD_LEFT - PAD_RIGHT) / Math.max(1, n)
   const x = (i: number) => PAD_LEFT + step * (i + 0.5)
-  const height = 2 * ROW + GAP + 24
-  const loopTop = ROW + GAP
+  const shiftTop = TITLE + FLAGS
+  const loopTop = shiftTop + ROW + GAP + TITLE
+  const height = loopTop + ROW + 24
   const loopMax = Math.max(1, ...windows.map((w) => w.loops ?? 0))
-  const yShift = (v: number) => ROW - (v / 100) * ROW
+  const yShift = (v: number) => shiftTop + ROW - (v / 100) * ROW
   const yLoops = (v: number) => loopTop + ROW - (v / loopMax) * ROW
   const at = windows.findIndex((w) => w.window_id === selected)
 
@@ -67,40 +89,32 @@ export default function ShiftChart({
         aria-label="Regime-shift score and loops born by ε for every window of the analysis"
       >
         {/* row 1: the regime-shift score, 0 to 100, with 50 (a typical move) dashed */}
-        <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={0} y2={0} stroke="var(--color-border)" />
-        <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={ROW} y2={ROW} stroke="var(--color-border-strong)" />
+        <Axis top={shiftTop} max={100} title="Regime-shift score" titleY={TITLE - 5} />
         <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={yShift(50)} y2={yShift(50)} stroke="var(--color-border)" strokeDasharray="2 3" />
-        <text x={PAD_LEFT - 6} y={4} fontSize={10} textAnchor="end" fill="var(--color-text-muted)">100</text>
         <text x={PAD_LEFT - 6} y={yShift(50) + 3} fontSize={10} textAnchor="end" fill="var(--color-text-muted)">50</text>
-        <text x={PAD_LEFT - 6} y={ROW} fontSize={10} textAnchor="end" fill="var(--color-text-muted)">0</text>
-        <text x={PAD_LEFT + 4} y={12} fontSize={10} fill="var(--color-text-muted)">Regime-shift score</text>
-        <path
-          d={brokenPath(windows.map((w) => w.shift), x, yShift)}
-          fill="none"
-          stroke={SHIFT_COLOR}
-          strokeWidth={2}
-          data-testid="shift-path"
-        />
+        <path d={brokenPath(windows.map((w) => w.shift), x, yShift)} fill="none" stroke={SHIFT_COLOR} strokeWidth={1.5} data-testid="shift-path" />
+
+        {/* the flagged windows, in their own strip above the score */}
+        {windows.map((w, i) =>
+          w.flagged ? (
+            <path
+              key={`flag-${w.window_id}`}
+              data-testid="shift-flag"
+              d={`M ${(x(i) - 3.5).toFixed(1)} ${TITLE + 2} h 7 l -3.5 7 z`}
+              fill={FLAG_COLOR}
+            />
+          ) : null,
+        )}
 
         {/* row 2: the loops born by ε in each window */}
-        <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={loopTop} y2={loopTop} stroke="var(--color-border)" />
-        <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={loopTop + ROW} y2={loopTop + ROW} stroke="var(--color-border-strong)" />
-        <text x={PAD_LEFT - 6} y={loopTop + 4} fontSize={10} textAnchor="end" fill="var(--color-text-muted)">{loopMax}</text>
-        <text x={PAD_LEFT - 6} y={loopTop + ROW} fontSize={10} textAnchor="end" fill="var(--color-text-muted)">0</text>
-        <text x={PAD_LEFT + 4} y={loopTop + 12} fontSize={10} fill="var(--color-text-muted)">Loops (H1) born by ε</text>
-        <path
-          d={brokenPath(windows.map((w) => w.loops), x, yLoops)}
-          fill="none"
-          stroke={LOOP_COLOR}
-          strokeWidth={2}
-          data-testid="loops-path"
-        />
+        <Axis top={loopTop} max={loopMax} title="Loops (H1) born by ε" titleY={loopTop - 5} />
+        <path d={brokenPath(windows.map((w) => w.loops), x, yLoops)} fill="none" stroke={LOOP_COLOR} strokeWidth={1.5} data-testid="loops-path" />
 
         {at >= 0 && (
           <line
             x1={x(at)}
             x2={x(at)}
-            y1={0}
+            y1={TITLE}
             y2={loopTop + ROW}
             stroke="var(--color-text-muted)"
             strokeDasharray="3 3"
@@ -108,32 +122,14 @@ export default function ShiftChart({
           />
         )}
 
-        {windows.map((w, i) =>
-          w.flagged ? (
-            <g key={`flag-${w.window_id}`} data-testid="shift-flag">
-              <path
-                d={`M ${x(i)} ${yShift(w.shift ?? 100) - 9} l 5 8 h -10 z`}
-                fill={FLAG_COLOR}
-                stroke="var(--color-bg-1, white)"
-                strokeWidth={1}
-              />
-              {(i === windows.length - 1 || !windows.slice(i + 1).some((v) => v.flagged)) && (
-                <text x={x(i)} y={Math.max(9, yShift(w.shift ?? 100) - 12)} fontSize={9} textAnchor="middle" fill="var(--color-text-secondary)">
-                  shift
-                </text>
-              )}
-            </g>
-          ) : null,
-        )}
-
         {/* hover and click targets, one full-height column per window */}
         {windows.map((w, i) => (
           <rect
             key={w.window_id}
             x={x(i) - step / 2}
-            y={0}
+            y={TITLE}
             width={step}
-            height={loopTop + ROW}
+            height={loopTop + ROW - TITLE}
             fill="transparent"
             className={onSelect ? 'cursor-pointer' : undefined}
             onClick={onSelect ? () => onSelect(w.window_id) : undefined}

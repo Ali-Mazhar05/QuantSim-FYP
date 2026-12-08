@@ -301,7 +301,7 @@ describe('TDA page roles and stages', () => {
 
     // Stage 4: ε starts at the analysis default, the median birth of the windows' most persistent loops
     await userEvent.click(screen.getByRole('button', { name: 'Build Complex' }))
-    expect(await screen.findByTestId('threshold-default')).toHaveTextContent('The analysis default, 1.250')
+    expect(await screen.findByTestId('threshold-default')).toHaveTextContent('Analysis default 1.250')
     expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.25')
     const slider = screen.getByRole('slider')
     expect(slider).toHaveAttribute('max', '2')
@@ -320,7 +320,7 @@ describe('TDA page roles and stages', () => {
     // window (#4, 2025-04-23) on the timeline
     await userEvent.click(screen.getByRole('button', { name: 'View Topology Signal' }))
     expect(await screen.findByTestId('score')).toHaveTextContent('68.7')
-    expect(screen.getByTestId('flag-sentence')).toHaveTextContent('This window is not flagged as a regime shift at this ε')
+    expect(screen.getByTestId('flag-sentence')).toHaveTextContent('Not flagged')
     expect(screen.getByTestId('complexity')).toHaveTextContent('40.6')
     // ShiftTimeline draws its label as "↑ {label}"
     expect(screen.getByText(/Regime shift 2025-04-23/)).toBeInTheDocument()
@@ -351,16 +351,15 @@ describe('TDA page Betti curves (stage 5)', () => {
     const section = await openHomology()
     const b0 = await within(section).findByTestId('betti-beta0-path')
     // ε 0..2 maps to x 32..592; β0 peaks at 8 (row 0..90), β1 at 2 (row 112..202). Steps hold each value to the next ε.
-    expect(b0).toHaveAttribute('d', 'M 32.0 0.0 H 172.0 V 0.0 H 312.0 V 45.0 H 452.0 V 67.5 H 592.0 V 67.5')
+    expect(b0).toHaveAttribute('d', 'M 32.0 16.0 H 172.0 V 16.0 H 312.0 V 61.0 H 452.0 V 83.5 H 592.0 V 83.5')
     expect(within(section).getByTestId('betti-beta1-path')).toHaveAttribute(
       'd',
-      'M 32.0 202.0 H 172.0 V 157.0 H 312.0 V 112.0 H 452.0 V 202.0 H 592.0 V 202.0',
+      'M 32.0 234.0 H 172.0 V 189.0 H 312.0 V 144.0 H 452.0 V 234.0 H 592.0 V 234.0',
     )
     expect(within(section).getByTestId('betti-beta0-max')).toHaveTextContent('8')
     expect(within(section).getByTestId('betti-beta1-max')).toHaveTextContent('2')
     expect(within(section).getByText('ε = 0')).toBeInTheDocument()
     expect(within(section).getByText('ε = 2')).toBeInTheDocument()
-    expect(within(section).getByText(/alive at each of the 5 filtration values/)).toBeInTheDocument()
     expect(bettiRequests).toEqual([WINDOW_IDS[5]])
   })
 
@@ -372,7 +371,7 @@ describe('TDA page Betti curves (stage 5)', () => {
     await waitFor(() =>
       expect(screen.getByTestId('betti-beta1-path')).toHaveAttribute(
         'd',
-        'M 32.0 202.0 H 172.0 V 202.0 H 312.0 V 112.0 H 452.0 V 202.0 H 592.0 V 202.0',
+        'M 32.0 234.0 H 172.0 V 234.0 H 312.0 V 144.0 H 452.0 V 234.0 H 592.0 V 234.0',
       ),
     )
     expect(screen.getByTestId('betti-beta1-max')).toHaveTextContent('1')
@@ -455,8 +454,10 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
     expect(await screen.findByTestId('complex-summary')).toHaveTextContent(
       'At ε = 1.250: 22 edges, 27 filled triangles, 1 component (β0) and 0 loops (β1).',
     )
-    expect(screen.getByTestId('threshold-default')).toHaveTextContent(
-      "The analysis default, 1.250: the median birth of each window's most persistent loop (H1).",
+    expect(screen.getByTestId('threshold-default')).toHaveTextContent('Analysis default 1.250')
+    expect(screen.getByTestId('threshold-default')).toHaveAttribute(
+      'title',
+      "The default is the median birth of each window's most persistent loop (H1)",
     )
     expect(screen.getByTestId('no-loop')).toBeInTheDocument()
     expect(screen.queryByTestId('exploratory')).not.toBeInTheDocument()
@@ -479,9 +480,7 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
     await moveTo('1.3')
     expect(screen.getByTestId('threshold-value')).toHaveTextContent('1.30')
     expect(await screen.findByText(/At ε = 1.300: 25 edges, 41 filled triangles, 1 component \(β0\) and 0 loops/)).toBeInTheDocument()
-    expect(screen.getByTestId('threshold-default')).toHaveTextContent(
-      'Set by you for every window of this analysis. The analysis default is 1.250',
-    )
+    expect(screen.getByTestId('threshold-default')).toHaveTextContent('Analysis default 1.250 · exploratory ε')
     expect(await screen.findByTestId('exploratory')).toBeInTheDocument()
     expect(useDemoStore.getState().tdaChoice).toEqual({ analysisId: null, scale: 1.3 })
 
@@ -498,7 +497,7 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
 
   it('ε = 2 cuts nothing and is not exploratory', async () => {
     await openAt(6)
-    await userEvent.click(await screen.findByRole('button', { name: 'Use ε = 2 (nothing cut)' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Use ε = 2' }))
     await waitFor(() => expect(screen.getByTestId('score')).toHaveTextContent('64.8'))
     expect(screen.getByTestId('complexity')).toHaveTextContent('23.5')
     expect(screen.queryByTestId('exploratory')).not.toBeInTheDocument()
@@ -508,7 +507,7 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
     await openAt(4)
     // at the default every loop of window 5 is born and has died
     expect(await screen.findByTestId('homology-at-epsilon')).toHaveTextContent(
-      'Stopped at ε = 1.250: 3 loops are born, 0 still alive there; 0 loops are born after ε and not reached.',
+      'At ε = 1.250: 3 loops born, 0 alive',
     )
     expect(screen.getByTestId('diagram-epsilon')).toBeInTheDocument()
     expect(document.querySelectorAll('[data-alive="true"]')).toHaveLength(0)
@@ -517,7 +516,7 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
     // below every birth: no loop is reached, and the 7 finite components are still alive
     await moveTo('0.5')
     expect(screen.getByTestId('homology-at-epsilon')).toHaveTextContent(
-      'Stopped at ε = 0.500: 0 loops are born, 0 still alive there; 3 loops are born after ε and not reached.',
+      'At ε = 0.500: 0 loops born, 0 alive, 3 not yet born',
     )
     expect(document.querySelectorAll('[data-state="unborn"]')).toHaveLength(3)
     expect(document.querySelectorAll('[data-alive="true"]')).toHaveLength(7)
@@ -530,7 +529,7 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
     expect(screen.getByTestId('landscape-norms')).toHaveTextContent('L1 0.000119 · L2 0.000945')
     await moveTo('0.5')
     expect(await screen.findByTestId('landscape-empty')).toHaveTextContent(
-      'Flat: no loop of this window is born by ε = 0.500, so every level of its landscape is zero.',
+      'Flat: no loop is born by ε = 0.500.',
     )
     // the landscape stage draws no complex, so moving ε there reads none
     expect(complexRequests.filter((key) => key.endsWith('@0.5'))).toEqual([])
@@ -590,10 +589,10 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
     const rows = within(table).getAllByTestId('loop-row')
     expect(rows).toHaveLength(3)
     // at the default 1.250 every loop of window 5 is born and filled in
-    expect(rows[0]).toHaveTextContent('Loop 11.1161.138born and filled in by ε')
+    expect(rows[0]).toHaveTextContent('Loop 11.1161.138filled in')
     await userEvent.click(within(rows[0]).getByRole('button', { name: 'Show loop 1' }))
     const view = await screen.findByTestId('loop-view')
-    expect(view).toHaveTextContent('Loop 1 drawn in the complex at its own birth, 1.116')
+    expect(view).toHaveTextContent('Loop 1 at its birth, ε = 1.116')
     expect(await within(view).findByTestId('loop-list')).toHaveTextContent('SPY → AMZN → JPM → GOOGL → SPY')
     expect(complexRequests).toContain(`${W5}@1.116482`)
     // the analysis ε is unchanged
@@ -608,11 +607,11 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
       ),
     )
     await openAt(4)
-    expect(await screen.findByTestId('no-h1')).toHaveTextContent('No loop forms in this window at any scale')
+    expect(await screen.findByTestId('no-h1')).toHaveTextContent('No loops (H1) in this window.')
     // window 5 itself has loops born by the default ε in the signal, so no jump is offered
     expect(screen.queryByRole('button', { name: /^Go to window/ })).not.toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Window'), WINDOW_IDS[3])
-    await userEvent.click(await screen.findByRole('button', { name: 'Go to window #2, which has loops at this ε' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Go to window #2' }))
     expect(screen.getByLabelText('Window')).toHaveValue(WINDOW_IDS[2])
   })
 
@@ -620,19 +619,17 @@ describe('TDA page filtration scale ε (C-FR-23, C-FR-24)', () => {
     await openAt(6)
     const changed = await screen.findByTestId('what-changed')
     expect(changed).toHaveTextContent('Loops born by ε2 → 3')
-    expect(changed).toHaveTextContent('Their total persistence0.04628 → 0.02697')
-    expect(changed).toHaveTextContent('Landscape distance0.002943 (flag threshold 0.005334)')
-    expect(screen.getByTestId('what-changed-reading')).toHaveTextContent(
-      'The loop structure moved less than the flag threshold, so no regime shift is flagged here. Against the trailing year of window-to-window moves, this one scores 68.7 / 100',
-    )
+    expect(changed).toHaveTextContent('total persistence 0.04628 → 0.02697')
+    expect(changed).toHaveTextContent('since the window ending 2025-04-23')
+    expect(screen.getByTestId('landscape-distance')).toHaveTextContent('Landscape distance 0.002943 · flag threshold 0.005334')
+    expect(screen.getByTestId('flag-sentence')).toHaveTextContent('Not flagged')
 
     // at 1.3 the flagged window #4: one loop became two and the landscape moved past the threshold
     await moveTo('1.3')
-    await userEvent.click(await screen.findByRole('button', { name: 'Show the flagged window #4' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Go to flagged window #4' }))
     await waitFor(() => expect(screen.getByTestId('what-changed')).toHaveTextContent('Loops born by ε1 → 2'))
-    expect(screen.getByTestId('what-changed-reading')).toHaveTextContent(
-      'The loop structure moved past the flag threshold, so this window is flagged as a regime shift: the way these assets move together reorganised between the windows ending 2025-04-16 and 2025-04-23.',
-    )
+    expect(screen.getByTestId('flag-sentence')).toHaveTextContent('Flagged as a regime shift')
+    expect(screen.getByTestId('flag-count')).toHaveTextContent('1 window flagged at this ε')
     expect(screen.getByTestId('score')).toHaveTextContent('100.0')
   })
 
