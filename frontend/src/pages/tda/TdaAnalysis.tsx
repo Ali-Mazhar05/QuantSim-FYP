@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import CorrelationHeatmap from '../../components/charts/CorrelationHeatmap'
 import NetworkGraph from '../../components/charts/NetworkGraph'
@@ -15,7 +15,7 @@ import PageHeader from '../../components/layout/PageHeader'
 import EmptyState from '../../components/status/EmptyState'
 import ProgressBar from '../../components/status/ProgressBar'
 import RiskBadge, { scoreToLevel } from '../../components/status/RiskBadge'
-import { useDemoStore } from '../../demo/demoState'
+import { type TdaResult, useDemoStore } from '../../demo/demoState'
 import { useCan } from '../../demo/useCan'
 import { useRiskAnalysis } from '../../demo/useRiskAnalysis'
 import { useDebounced } from '../../hooks/useDebounced'
@@ -25,18 +25,17 @@ import {
   useAnalysis,
   useArtifact,
   useComplex,
-  useScores,
-  useTransitions,
+  useLandscapeAt,
+  useSignal,
   useWindows,
 } from '../../hooks/useTda'
 import {
   type Analysis,
   type Complex,
-  type Diagram,
   type Distance,
-  type Landscape,
+    type Signal,
   type TdaWindow,
-  type Transition,
+  type WindowSignal,
   isFinished,
 } from '../../services/api/risk'
 import { RISK_MODULES } from '../../services/mock/riskModules'
@@ -82,18 +81,11 @@ function distanceColor(v: number) {
   return `rgb(${r},${g},${b})`
 }
 
-/** The default scale ε of a window: the birth of the most persistent H1 pair, else the median finite H0 death. */
-function defaultThreshold(diagram: Diagram): { value: number; rule: string } {
-  if (diagram.h1.length > 0) {
-    const [birth] = diagram.h1.reduce((best, pair) => (pair[1] - pair[0] > best[1] - best[0] ? pair : best))
-    return { value: birth, rule: 'the birth of the most persistent loop (H1)' }
-  }
-  const deaths = diagram.h0.map((pair) => pair[1]).sort((a, b) => a - b)
-  if (deaths.length === 0) return { value: 0, rule: 'no finite pair in this window' }
-  const mid = Math.floor(deaths.length / 2)
-  const median = deaths.length % 2 ? deaths[mid] : (deaths[mid - 1] + deaths[mid]) / 2
-  return { value: median, rule: 'the median death of the finite components (H0), as this window has no loop' }
-}
+/** The largest scale: every correlation distance is at most 2, so nothing is cut there. */
+const SCALE_MAX = 2
+
+/** How the service sets an analysis's default ε (ADR 07 D11). */
+const DEFAULT_RULE = "the median birth of each window's most persistent loop (H1)"
 
 /** Where a date falls between the analysis start and end, as a percentage of the timeline. */
 function positionPct(analysis: Analysis, date: string) {
@@ -116,8 +108,8 @@ function analysisLabel(a: Analysis) {
   return `${names} names · ${a.start} to ${a.end} · ${a.status} · started ${a.created_at.slice(0, 16).replace('T', ' ')}`
 }
 
-function windowLabel(w: TdaWindow) {
-  return `#${w.seq} · ${w.start} to ${w.end}${w.skipped_reason ? ' · skipped' : ''}`
+function windowLabel(w: TdaWindow, flagged: boolean) {
+  return `#${w.seq} · ${w.start} to ${w.end}${w.skipped_reason ? ' · skipped' : ''}${flagged ? ' · shift flagged' : ''}`
 }
 
 function Skipped({ reason }: { reason: string }) {
@@ -127,22 +119,25 @@ function Skipped({ reason }: { reason: string }) {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**
- * The filtration scale ε, shared by the complex, homology and landscape stages. It starts at the
- * window's default and, once moved, stays where it was set when the window changes.
+ * The filtration scale ε for the whole analysis: the complex, the homology, the landscape and the
+ * scores of every window are computed at it. It starts at the analysis default and stays where it
+ * was set when the window changes.
  */
 function ScaleSlider({
   id,
   value,
-  base,
+  defaultScale,
   kept,
+  exploratory,
   onChange,
   onReset,
 }: {
   id: string
   value: number
-  base: { value: number; rule: string }
+  defaultScale: number
   kept: boolean
-  onChange: (value: number) => void
+  exploratory: boolean
+  onChange: (value: number | null) => void
   onReset: () => void
 }) {
   return (
@@ -154,23 +149,33 @@ function ScaleSlider({
         id={id}
         type="range"
         min={0}
-        max={2}
+        max={SCALE_MAX}
         step={0.01}
         value={value}
         onChange={(event) => onChange(event.target.valueAsNumber)}
         className="w-full max-w-md accent-[var(--color-accent)]"
       />
       <p className="text-xs text-[var(--color-text-muted)]" data-testid="threshold-default">
-        {kept ? `Set by you, and kept across windows. This window's default is ` : 'Starts at '}
-        {base.value.toFixed(3)}: {base.rule}.
+        {kept ? 'Set by you for every window of this analysis. The analysis default is ' : 'The analysis default, '}
+        {defaultScale.toFixed(3)}: {DEFAULT_RULE}.
       </p>
-      {kept && (
-        <div>
-          <Button variant="secondary" onClick={onReset}>
-            Use this window's default
-          </Button>
-        </div>
+      {exploratory && (
+        <p className="text-xs text-[var(--color-risk-elevated)]" data-testid="exploratory">
+          Exploratory: this ε is neither the analysis default nor 2, the two scales the study reports.
+        </p>
       )}
+      <div className="flex flex-wrap gap-2">
+        {kept && (
+          <Button variant="secondary" size="sm" onClick={onReset}>
+            Use the analysis default
+          </Button>
+        )}
+        {value !== SCALE_MAX && (
+          <Button variant="secondary" size="sm" onClick={() => onChange(SCALE_MAX)}>
+            Use ε = 2 (nothing cut)
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
@@ -220,14 +225,6 @@ function ComplexView({ complex, distance }: { complex: Complex; distance: Distan
   )
 }
 
-/** λ1 to λ5 as stored, read at the grid point nearest ε (a lookup, not a calculation). */
-function landscapeAt(landscape: Landscape, epsilon: number) {
-  const { grid } = landscape
-  let at = 0
-  for (let i = 1; i < grid.length; i += 1) if (Math.abs(grid[i] - epsilon) < Math.abs(grid[at] - epsilon)) at = i
-  return { point: grid[at] ?? 0, values: landscape.levels.map((level) => level[at] ?? 0) }
-}
-
 export default function TdaAnalysis() {
   const navigate = useNavigate()
   const startRiskModule = useDemoStore((s) => s.startRiskModule)
@@ -239,60 +236,69 @@ export default function TdaAnalysis() {
   const complete = status.tda === 'complete'
   const [active, setActive] = useState(0)
   const [unlocked, setUnlocked] = useState(complete ? STAGES.length - 1 : 0)
-  const [chosenAnalysis, setChosenAnalysis] = useState<string | null>(null)
   const [chosenWindow, setChosenWindow] = useState<string | null>(null)
-  // null until the user moves the slider: each window then starts at its own default
-  const [epsilon, setEpsilon] = useState<number | null>(null)
   const [formOpen, setFormOpen] = useState(false)
+  // The analysis and its ε live in the demo store, so the risk pages read the same choice. The
+  // scale is null until the user moves the slider: the analysis default is then used.
+  const choice = useDemoStore((s) => s.tdaChoice)
+  const chooseTdaAnalysis = useDemoStore((s) => s.chooseTdaAnalysis)
+  const chooseTdaScale = useDemoStore((s) => s.chooseTdaScale)
+  const publishTdaResult = useDemoStore((s) => s.publishTdaResult)
+  const epsilon = choice.scale
 
   const analyses = useAnalyses()
   const list = analyses.data ?? []
-  const analysisId = chosenAnalysis ?? list[0]?.id
+  const analysisId = choice.analysisId ?? list[0]?.id
   const analysisRead = useAnalysis(analysisId)
   const analysis = analysisRead.data
   const running = analysis !== null && !isFinished(analysis.status)
   const windowsRead = useWindows(analysisId, running)
-  const scoresRead = useScores(analysisId, running)
-  const transitionsRead = useTransitions(analysisId, running)
+  // The markers follow the slider at once; the service is asked once the slider settles. The
+  // default needs no wait, so only the user's ε is debounced.
+  const debounced = useDebounced(epsilon, COMPLEX_DEBOUNCE_MS)
+  const settledEpsilon = epsilon === null ? null : debounced
+  const signalRead = useSignal(analysisId, settledEpsilon, running)
+  const signal: Signal | null = signalRead.data?.analysis_id === analysisId ? signalRead.data : null
 
   const windows = windowsRead.data ?? []
   const tw = windows.find((w) => w.id === chosenWindow) ?? defaultWindow(windows)
   const analysed = tw !== undefined && tw.skipped_reason === null
   const distance = useArtifact(analysisId, tw?.id, 'distance', analysed)
   const diagram = useArtifact(analysisId, tw?.id, 'diagram', analysed)
-  const landscape = useArtifact(analysisId, tw?.id, 'landscape', analysed)
   // The Betti curves are drawn only on the homology stage, so they are read when it opens.
   const betti = useArtifact(analysisId, tw?.id, 'betti', analysed && active === 4)
 
-  const base = diagram.data && diagram.data.window_id === tw?.id ? defaultThreshold(diagram.data) : null
-  const scale = epsilon ?? base?.value ?? null
-  // The markers follow the slider at once; the complex is read once the slider settles. A
-  // window's default needs no wait, so only the user's ε is debounced.
-  const settledEpsilon = useDebounced(epsilon, COMPLEX_DEBOUNCE_MS)
-  const complexScale = settledEpsilon ?? base?.value ?? null
+  const defaultScale = signal?.default_scale ?? null
+  const scale = epsilon ?? defaultScale
+  const settledScale = settledEpsilon ?? defaultScale
   // The complex is drawn on the complex and homology stages, so it is read while one is open.
   const complex = useComplex(
     analysisId,
     tw?.id,
-    complexScale ?? 0,
-    analysed && complexScale !== null && (active === 3 || active === 4),
+    settledScale ?? 0,
+    analysed && settledScale !== null && (active === 3 || active === 4),
   )
-  const slider = base && scale !== null && (
-    <ScaleSlider
-      id={sliderId}
-      value={scale}
-      base={base}
-      kept={epsilon !== null}
-      onChange={setEpsilon}
-      onReset={() => setEpsilon(null)}
-    />
-  )
+  const landscape = useLandscapeAt(analysisId, tw?.id, settledScale ?? SCALE_MAX, analysed && settledScale !== null && active === 5)
+  const slider =
+    signalRead.error ? (
+      <Failure error={signalRead.error} onRetry={signalRead.retry} />
+    ) : defaultScale === null || scale === null ? (
+      <Loading what="the analysis default ε" />
+    ) : (
+      <ScaleSlider
+        id={sliderId}
+        value={scale}
+        defaultScale={defaultScale}
+        kept={epsilon !== null}
+        exploratory={signal?.exploratory ?? false}
+        onChange={chooseTdaScale}
+        onReset={() => chooseTdaScale(null)}
+      />
+    )
   const complexBody = tw?.skipped_reason ? (
     <Skipped reason={tw.skipped_reason} />
   ) : distance.error ? (
     <Failure error={distance.error} onRetry={distance.retry} />
-  ) : diagram.error ? (
-    <Failure error={diagram.error} onRetry={diagram.retry} />
   ) : complex.error ? (
     <Failure error={complex.error} onRetry={complex.retry} />
   ) : !distance.data || !complex.data ? (
@@ -301,10 +307,30 @@ export default function TdaAnalysis() {
     <ComplexView complex={complex.data} distance={distance.data} />
   )
 
-  const score = tw ? (scoresRead.data?.find((s) => s.window_id === tw.id) ?? null) : null
-  const flagged = (transitionsRead.data ?? []).filter((t) => t.flagged)
-  const latestFlag: Transition | undefined = flagged.at(-1)
-  const windowFlagged = tw !== undefined && flagged.some((t) => t.window_id === tw.id)
+  const signalWindows = signal?.windows ?? []
+  const ws: WindowSignal | null = tw ? (signalWindows.find((w) => w.window_id === tw.id) ?? null) : null
+  const flaggedIds = new Set(signalWindows.filter((w) => w.flagged).map((w) => w.window_id))
+  // The latest flag up to the window shown: what the risk pages report as the shift detected.
+  const latestFlag = tw ? signalWindows.filter((w) => w.flagged && w.window_end <= tw.end).at(-1) : undefined
+
+  // Once the signal stage is reached, the risk pages show this window's result at ε (DL-055).
+  const result: TdaResult | null =
+    complete && signal && analysis && tw && ws
+      ? {
+          analysisId: signal.analysis_id,
+          scale: signal.scale,
+          exploratory: signal.exploratory,
+          windowEnd: tw.end,
+          score: ws.shift,
+          reason: ws.shift_reason,
+          flaggedAt: latestFlag?.window_end ?? null,
+          windowLength: analysis.window_length,
+        }
+      : null
+  const resultKey = result && JSON.stringify(result)
+  useEffect(() => {
+    if (resultKey) publishTdaResult(JSON.parse(resultKey) as TdaResult)
+  }, [resultKey, publishTdaResult])
 
   const next = () => {
     const n = Math.min(STAGES.length - 1, active + 1)
@@ -315,9 +341,8 @@ export default function TdaAnalysis() {
   }
 
   const pickAnalysis = (id: string) => {
-    setChosenAnalysis(id)
+    chooseTdaAnalysis(id)
     setChosenWindow(null)
-    setEpsilon(null)
   }
 
   const started = (id: string) => {
@@ -325,7 +350,7 @@ export default function TdaAnalysis() {
     pickAnalysis(id)
   }
 
-  const headerScore = unlocked === STAGES.length - 1 && score?.score != null ? score.score : null
+  const headerScore = complete && ws?.shift != null ? ws.shift : null
 
   return (
     <div className="qs-fade-in flex flex-col gap-6">
@@ -359,7 +384,7 @@ export default function TdaAnalysis() {
               <Select
                 label="Window"
                 value={tw.id}
-                options={windows.map((w) => ({ value: w.id, label: windowLabel(w) }))}
+                options={windows.map((w) => ({ value: w.id, label: windowLabel(w, flaggedIds.has(w.id)) }))}
                 onChange={(id) => setChosenWindow(id)}
               />
             )}
@@ -534,7 +559,7 @@ export default function TdaAnalysis() {
                           </ExplainThis>
                         }
                       >
-                        {!tw.skipped_reason && slider && <div className="mb-4">{slider}</div>}
+                        <div className="mb-4">{slider}</div>
                         {complexBody}
                         <div className="mt-5">
                           <Button icon={ArrowRight} onClick={next}>
@@ -556,12 +581,12 @@ export default function TdaAnalysis() {
                           </ExplainThis>
                         }
                       >
-                        {!tw.skipped_reason && slider && <div className="mb-4">{slider}</div>}
+                        <div className="mb-4">{slider}</div>
                         {tw.skipped_reason ? (
                           <Skipped reason={tw.skipped_reason} />
                         ) : diagram.error ? (
                           <Failure error={diagram.error} onRetry={diagram.retry} />
-                        ) : !diagram.data ? (
+                        ) : !diagram.data || diagram.data.window_id !== tw.id ? (
                           <Loading what="the persistence diagram" />
                         ) : (
                           <div className="grid gap-6 lg:grid-cols-2">
@@ -585,8 +610,21 @@ export default function TdaAnalysis() {
                                 {diagram.data.h0.length} components (H0) and {diagram.data.h1.length} loops (H1), plus{' '}
                                 {diagram.data.h0_essential} component that never dies
                               </p>
+                              {scale !== null &&
+                                (() => {
+                                  const reached = diagram.data.h1.filter(([birth]) => birth <= scale)
+                                  const alive = reached.filter(([, death]) => death > scale).length
+                                  const late = diagram.data.h1.length - reached.length
+                                  return (
+                                    <p className="mt-1 text-center text-sm text-[var(--color-text-secondary)]" data-testid="homology-at-epsilon">
+                                      Stopped at ε = {scale.toFixed(3)}: {count(reached.length, 'loop is', 'loops are')} born,{' '}
+                                      {alive} still alive there; {count(late, 'loop is', 'loops are')} born after ε and not reached.
+                                    </p>
+                                  )
+                                })()}
                               <p className="mt-1 text-center text-xs text-[var(--color-text-muted)]">
-                                Shaded: the features alive at ε, born at or before it and dying after it.
+                                The homology of the filtration stopped at ε, the stored diagram cut there as the service
+                                does: a feature still alive at ε is ringed and drawn at death ε; one born after ε is faded.
                               </p>
                             </div>
                           </div>
@@ -640,13 +678,18 @@ export default function TdaAnalysis() {
                           </ExplainThis>
                         }
                       >
-                        {!tw.skipped_reason && slider && <div className="mb-4">{slider}</div>}
+                        <div className="mb-4">{slider}</div>
                         {tw.skipped_reason ? (
                           <Skipped reason={tw.skipped_reason} />
                         ) : landscape.error ? (
                           <Failure error={landscape.error} onRetry={landscape.retry} />
                         ) : !landscape.data ? (
                           <Loading what="the landscape" />
+                        ) : landscape.data.l1 === 0 ? (
+                          <p className="text-sm text-[var(--color-text-secondary)]" data-testid="landscape-empty">
+                            Flat: no loop of this window is born by ε = {(settledScale ?? 0).toFixed(3)}, so every level of
+                            its landscape is zero. Raise ε to let loops in.
+                          </p>
                         ) : (
                           (() => {
                             const peak = Math.max(0, ...landscape.data.levels.flat())
@@ -654,7 +697,6 @@ export default function TdaAnalysis() {
                             const { grid } = landscape.data
                             const lo = grid[0] ?? 0
                             const span = (grid.at(-1) ?? 1) - lo || 1
-                            const at = scale === null ? null : landscapeAt(landscape.data, scale)
                             return (
                               <>
                                 <PersistenceLandscape
@@ -668,18 +710,10 @@ export default function TdaAnalysis() {
                                 <p className="mono mt-1 text-sm text-[var(--color-text-secondary)]" data-testid="landscape-norms">
                                   L1 {norm(landscape.data.l1)} · L2 {norm(landscape.data.l2)}
                                 </p>
-                                {at && (
-                                  <p className="mono mt-1 text-sm text-[var(--color-text-secondary)]" data-testid="landscape-at-epsilon">
-                                    At ε ≈ {at.point.toFixed(3)}:{' '}
-                                    {at.values.map((v, k) => `λ${k + 1} ${norm(v)}`).join(' · ')}
-                                  </p>
-                                )}
-                                {at && (
-                                  <p className="text-xs text-[var(--color-text-muted)]">
-                                    The stored levels at the grid point nearest ε, unscaled. λk(ε) is the k-th largest
-                                    height of a loop's tent at ε: zero where no loop is alive.
-                                  </p>
-                                )}
+                                <p className="text-xs text-[var(--color-text-muted)]">
+                                  Computed by the risk service from the diagram cut at ε ={' '}
+                                  {(settledScale ?? SCALE_MAX).toFixed(3)}: each loop's tent closes at ε at the latest.
+                                </p>
                               </>
                             )
                           })()
@@ -694,55 +728,98 @@ export default function TdaAnalysis() {
 
                     {active === 6 && (
                       <>
-                        <Panel title="Topology Signal">
-                          {scoresRead.error ? (
-                            <Failure error={scoresRead.error} onRetry={scoresRead.retry} />
-                          ) : !scoresRead.data ? (
-                            <Loading what="the score" />
+                        <Panel
+                          title="Topology Signal"
+                          subtitle={signal ? `Every window computed at ε = ${signal.scale.toFixed(3)}` : undefined}
+                          action={
+                            <ExplainThis>
+                              The regime-shift score asks how far this window's persistence landscape moved from the
+                              window before, against the moves of the trailing year: 50 is a typical move, near 100 an
+                              unusually large one. A window is flagged when its move clears the analysis's threshold.
+                            </ExplainThis>
+                          }
+                        >
+                          <div className="mb-4">{slider}</div>
+                          {signalRead.error ? null : !signal ? (
+                            <Loading what="the signal" />
                           ) : (
-                            <div className="flex flex-col items-center gap-2 py-4">
-                              <span className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
-                                Structural risk · window ending {tw.end}
-                              </span>
-                              {score?.score != null ? (
-                                <>
-                                  <span className="mono text-5xl font-bold text-[var(--color-text-primary)]" data-testid="score">
-                                    {score.score.toFixed(1)}
-                                    <span className="text-xl text-[var(--color-text-muted)]"> / 100</span>
-                                  </span>
-                                  <RiskBadge level={scoreToLevel(score.score)} size="lg" />
-                                </>
-                              ) : (
-                                <span className="text-sm text-[var(--color-text-secondary)]" data-testid="score-reason">
-                                  No score for this window: {score?.reason ?? tw.score_reason ?? 'none stored'}
-                                </span>
-                              )}
-                              <span className="mt-1 text-sm text-[var(--color-text-secondary)]" data-testid="flag-sentence">
-                                {windowFlagged
-                                  ? 'This window is flagged as a regime transition'
-                                  : 'This window is not flagged as a regime transition'}
-                              </span>
-                            </div>
-                          )}
-                          {transitionsRead.error ? (
-                            <Failure error={transitionsRead.error} onRetry={transitionsRead.retry} />
-                          ) : !transitionsRead.data ? (
-                            <Loading what="the transitions" />
-                          ) : latestFlag ? (
                             <>
-                              <ShiftTimeline
-                                shiftLabel={`Topology shift ${latestFlag.window_end}`}
-                                shiftPositionPct={positionPct(analysis, latestFlag.window_end)}
-                              />
-                              <p className="text-xs text-[var(--color-text-muted)]">
-                                The marker is the latest flagged window's end, placed between the analysis start ({analysis.start})
-                                and end ({analysis.end}).
+                              <div className="flex flex-col items-center gap-2 py-4">
+                                <span className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+                                  Regime shift · window ending {tw.end}
+                                </span>
+                                {ws?.shift != null ? (
+                                  <>
+                                    <span className="mono text-5xl font-bold text-[var(--color-text-primary)]" data-testid="score">
+                                      {ws.shift.toFixed(1)}
+                                      <span className="text-xl text-[var(--color-text-muted)]"> / 100</span>
+                                    </span>
+                                    <RiskBadge level={scoreToLevel(ws.shift)} size="lg" />
+                                  </>
+                                ) : (
+                                  <span className="text-sm text-[var(--color-text-secondary)]" data-testid="score-reason">
+                                    No regime-shift score for this window: {ws?.shift_reason ?? tw.skipped_reason ?? 'none computed'}
+                                  </span>
+                                )}
+                                <span className="mt-1 text-sm text-[var(--color-text-secondary)]" data-testid="flag-sentence">
+                                  {ws?.flagged
+                                    ? 'This window is flagged as a regime shift at this ε'
+                                    : 'This window is not flagged as a regime shift at this ε'}
+                                </span>
+                                {ws?.landscape_distance != null && (
+                                  <span className="mono text-xs text-[var(--color-text-muted)]" data-testid="landscape-distance">
+                                    Landscape distance {norm(ws.landscape_distance)}
+                                    {ws.threshold != null && ` · flag threshold ${norm(ws.threshold)}`}
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-3"
+                                data-testid="complexity"
+                              >
+                                <div className="flex flex-col">
+                                  <span className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
+                                    Topological complexity
+                                  </span>
+                                  <span className="text-xs text-[var(--color-text-muted)]">
+                                    Read inverted: in the validation study, higher complexity went with calmer markets after.
+                                  </span>
+                                </div>
+                                {ws?.complexity != null ? (
+                                  <div className="flex items-center gap-3">
+                                    <span className="mono text-lg font-semibold text-[var(--color-text-primary)]">
+                                      {ws.complexity.toFixed(1)}
+                                      <span className="text-xs text-[var(--color-text-muted)]"> / 100</span>
+                                    </span>
+                                    <RiskBadge level={scoreToLevel(100 - ws.complexity)} size="sm" />
+                                  </div>
+                                ) : (
+                                  <span className="text-sm text-[var(--color-text-secondary)]">
+                                    No score: {ws?.complexity_reason ?? tw.skipped_reason ?? 'none computed'}
+                                  </span>
+                                )}
+                              </div>
+                              {latestFlag ? (
+                                <div className="mt-4">
+                                  <ShiftTimeline
+                                    shiftLabel={`Regime shift ${latestFlag.window_end}`}
+                                    shiftPositionPct={positionPct(analysis, latestFlag.window_end)}
+                                  />
+                                  <p className="text-xs text-[var(--color-text-muted)]">
+                                    The marker is the latest window flagged at this ε up to the one shown, placed between the
+                                    analysis start ({analysis.start}) and end ({analysis.end}).{' '}
+                                    {count(flaggedIds.size, 'window is', 'windows are')} flagged in all.
+                                  </p>
+                                </div>
+                              ) : (
+                                <p className="mt-4 text-sm text-[var(--color-text-secondary)]" data-testid="no-transition">
+                                  No regime shift flagged at this ε up to this window
+                                </p>
+                              )}
+                              <p className="mt-3 text-xs text-[var(--color-text-muted)]" data-testid="published-note">
+                                The Risk Analysis and Risk Hub pages show this window's regime-shift score at this ε.
                               </p>
                             </>
-                          ) : (
-                            <p className="text-sm text-[var(--color-text-secondary)]" data-testid="no-transition">
-                              No transition flagged
-                            </p>
                           )}
                         </Panel>
                         <div className="flex flex-wrap justify-end gap-3">

@@ -19,7 +19,7 @@ export default function Dashboard() {
   const canLaunch = useCan('launch_simulations')
   const role = useDemoStore((s) => s.role)
   const flowStep = useDemoStore((s) => s.flowStep)
-  const { completedModules, composite } = useRiskAnalysis()
+  const { composite } = useRiskAnalysis()
   const { active: activeAlerts } = useRiskAlerts()
 
   // "Complete" now means at least one risk lens has produced a result, since a
@@ -152,7 +152,7 @@ export default function Dashboard() {
         <Panel title="Risk Breakdown" subtitle={composite ? composite.coverageNote : 'Available once a risk lens has run'}>
           {composite ? (
             <div className="flex flex-col gap-3">
-              {completedModules.map((m) => (
+              {composite.breakdown.map((m) => (
                 <div key={m.key} className="flex items-center justify-between">
                   <span className="text-sm text-[var(--color-text-secondary)]">{m.title}</span>
                   <div className="flex items-center gap-2">
