@@ -843,6 +843,8 @@ export interface components {
          *           "flagged": true,
          *           "l1": 0.0021,
          *           "landscape_distance": 0.0042,
+         *           "loops": 3,
+         *           "persistence": 0.084,
          *           "shift": 88,
          *           "threshold": 0.0031,
          *           "window_end": "2020-03-31",
@@ -1028,6 +1030,16 @@ export interface components {
              * @description Distance at ε from the window before; null without an analysed window before
              */
             landscape_distance: number | null;
+            /**
+             * Loops
+             * @description Loops (H1 pairs) born by ε; null if skipped
+             */
+            loops: number | null;
+            /**
+             * Persistence
+             * @description Total persistence of those loops in the diagram cut at ε; null if skipped
+             */
+            persistence: number | null;
             /**
              * Shift
              * @description Regime-shift score, 0 to 100: the distance z-scored against the trailing year

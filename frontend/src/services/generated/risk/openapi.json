@@ -916,6 +916,8 @@
               "flagged": true,
               "l1": 0.0021,
               "landscape_distance": 0.0042,
+              "loops": 3,
+              "persistence": 0.084,
               "shift": 88.0,
               "threshold": 0.0031,
               "window_end": "2020-03-31",
@@ -1218,6 +1220,30 @@
             "description": "Distance at ε from the window before; null without an analysed window before",
             "title": "Landscape Distance"
           },
+          "loops": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Loops (H1 pairs) born by ε; null if skipped",
+            "title": "Loops"
+          },
+          "persistence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Total persistence of those loops in the diagram cut at ε; null if skipped",
+            "title": "Persistence"
+          },
           "shift": {
             "anyOf": [
               {
@@ -1269,6 +1295,8 @@
           "window_id",
           "window_end",
           "l1",
+          "loops",
+          "persistence",
           "complexity",
           "complexity_reason",
           "landscape_distance",

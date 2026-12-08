@@ -14,7 +14,14 @@ const RESULT: TdaResult = {
   score: 68.656,
   reason: null,
   flaggedAt: '2025-04-23',
+  flaggedCount: 1,
   windowLength: 60,
+  analysisLabel: '8 names, 2025-01-02 to 2025-04-30',
+  completedAt: '2026-12-04T10:00:03Z',
+  loops: 3,
+  loopsBefore: 2,
+  distance: 0.002943,
+  threshold: 0.005334,
 }
 
 function renderWithTda(result: TdaResult | null) {
@@ -35,7 +42,9 @@ describe('Risk Overview TDA card', () => {
     expect(screen.getByTestId('tda-score')).toHaveTextContent('69')
     expect(screen.getByText('ε = 1.300 (exploratory)')).toBeInTheDocument()
     expect(screen.getByText('2025-04-23')).toBeInTheDocument()
-    expect(screen.getByText('60 sessions')).toBeInTheDocument()
+    expect(screen.getByText('60 sessions to 2025-04-30')).toBeInTheDocument()
+    expect(screen.getByText('2 → 3')).toBeInTheDocument()
+    expect(screen.getByText('8 names, 2025-01-02 to 2025-04-30')).toBeInTheDocument()
   })
 
   it('shows the reason, and no score, when the window has none', () => {

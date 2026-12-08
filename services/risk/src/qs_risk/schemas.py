@@ -258,6 +258,10 @@ class WindowSignalOut(BaseModel):
     window_id: uuid.UUID
     window_end: date
     l1: float | None = Field(description="L1 norm of the landscape at ε; null if skipped")
+    loops: int | None = Field(description="Loops (H1 pairs) born by ε; null if skipped")
+    persistence: float | None = Field(
+        description="Total persistence of those loops in the diagram cut at ε; null if skipped"
+    )
     complexity: float | None = Field(
         description="Topological complexity, 0 to 100: the D6 score of the L1 norm at ε"
     )
@@ -288,6 +292,8 @@ class SignalOut(BaseModel):
                     "window_id": EXAMPLE_WINDOW,
                     "window_end": "2020-03-31",
                     "l1": 0.0021,
+                    "loops": 3,
+                    "persistence": 0.084,
                     "complexity": 31.4,
                     "complexity_reason": None,
                     "landscape_distance": 0.0042,

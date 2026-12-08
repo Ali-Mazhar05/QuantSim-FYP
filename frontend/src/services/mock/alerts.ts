@@ -2,14 +2,14 @@
 // analysis reaches the risk hub. Nothing here fires on its own: the demo store
 // records which modules the alerts were raised for and which were dismissed.
 
-import type { Alert, CompositeRisk, RiskModuleKey } from '../../types'
+import type { Alert, CompositeRisk, RiskModuleDefinition, RiskModuleKey } from '../../types'
 import { ML_PREDICTION, PORTFOLIO, STRESS_RESULT } from './data'
 import { RISK_MODULES, type RiskModuleSet } from './riskModules'
 
 // A lens only raises an alert once its own score clears this line.
 const ALERT_THRESHOLD = 50
 
-const MODULE_ALERTS: Record<RiskModuleKey, Pick<Alert, 'title' | 'message' | 'source'> & { detail: (score: number) => string }> = {
+const MODULE_ALERTS: Record<RiskModuleKey, Pick<Alert, 'title' | 'message' | 'source'> & { detail: (score: number, mod: RiskModuleDefinition) => string }> = {
   stress: {
     title: 'STRESS ALERT',
     message: 'Portfolio loss exceeds tolerance under stress',
@@ -19,7 +19,8 @@ const MODULE_ALERTS: Record<RiskModuleKey, Pick<Alert, 'title' | 'message' | 'so
   tda: {
     title: 'RISK ALERT',
     message: 'Regime shift in market structure',
-    detail: (score) => `Regime-shift score ${score} / 100 crossed the alert line of ${ALERT_THRESHOLD}`,
+    detail: (score, mod) =>
+      `Regime-shift score ${score} / 100 crossed the alert line of ${ALERT_THRESHOLD}.${mod.summary ? ` ${mod.summary}` : ''}`,
     source: 'TDA Analysis',
   },
   ml: {
@@ -40,7 +41,7 @@ export function buildRiskAlerts(composite: CompositeRisk | null, registry: RiskM
       const { detail, ...text } = MODULE_ALERTS[key]
       return {
         ...text,
-        detail: detail(mod.score),
+        detail: detail(mod.score, mod),
         id: `alert-1042-${key}`,
         severity: mod.level,
         portfolioId: PORTFOLIO.id,

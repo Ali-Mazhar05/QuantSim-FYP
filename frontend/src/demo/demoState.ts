@@ -72,9 +72,21 @@ export interface TdaResult {
   windowEnd: string
   score: number | null
   reason: string | null
-  /** End of the latest window flagged at ε, if any. */
+  /** End of the latest window flagged at ε up to the one shown, if any. */
   flaggedAt: string | null
+  /** Windows of the analysis flagged at ε. */
+  flaggedCount: number
   windowLength: number
+  /** The analysis in words, e.g. "8 names, 2019-01-02 to 2021-12-31". */
+  analysisLabel: string
+  /** When the analysis finished. */
+  completedAt: string
+  /** Loops (H1) born by ε in this window and in the one before (null if skipped or none before). */
+  loops: number | null
+  loopsBefore: number | null
+  /** Landscape distance from the window before, and the flag threshold, at ε. */
+  distance: number | null
+  threshold: number | null
 }
 
 const NO_TDA_CHOICE: TdaChoice = { analysisId: null, scale: null }
