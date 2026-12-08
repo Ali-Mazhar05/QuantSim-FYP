@@ -3,13 +3,15 @@
 Analysts, quants and admins (``run_tda``):  POST /analyses
 Signed-in users (any role):  GET /analyses, /analyses/{id}, /analyses/{id}/windows,
     /analyses/{id}/windows/{window_id}/{distance,diagram,betti,landscape},
+    /analyses/{id}/windows/{window_id}/complex?scale=<epsilon in [0, 2]>,
     /analyses/{id}/scores, /analyses/{id}/transitions
 
 A POST queues the ``tda.analysis`` job and answers 202 with the analysis id and the job id; the
 worker does the work. The ``Idempotency-Key`` header is required: the same key from the same user
 returns the first answer, so a retried submit never starts a second analysis.
 
-The reads return stored rows only. An unknown analysis or window is a 404
+The reads return stored rows only, except ``complex``, which computes the complex at the asked
+scale from the window's stored distance matrix (C-FR-23). An unknown analysis or window is a 404
 (``urn:quantsim:problem:not-found``); an artifact of a skipped window is a 409
 (``urn:quantsim:problem:analysis-not-ready``). The lists are paged by an opaque ``cursor``.
 """
@@ -25,12 +27,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from qs_risk.domain.tda import MIN_ASSETS, TDA_CODE_VERSION
+from qs_risk.domain.tda.filtration import SCALE_MAX
 from qs_risk.jobs import job_queue
 from qs_risk.models import MAX_BASKET, tda_analysis
 from qs_risk.ports import CorrelationSource
 from qs_risk.reads import (
     get_analysis,
     get_betti,
+    get_complex,
     get_diagram,
     get_distance,
     get_landscape,
@@ -43,6 +47,7 @@ from qs_risk.schemas import (
     AnalysisOut,
     AnalysisPage,
     BettiOut,
+    ComplexOut,
     DiagramOut,
     DistanceOut,
     LandscapeOut,
@@ -209,6 +214,7 @@ def build_tda_routers(
     Cursor = Annotated[str | None, Query(description="next_cursor of the previous page")]
     read_errors: dict[int | str, dict[str, Any]] = {401: {}, 404: {}}
     artifact_errors: dict[int | str, dict[str, Any]] = {401: {}, 404: {}, 409: {}}
+    complex_errors: dict[int | str, dict[str, Any]] = {401: {}, 404: {}, 409: {}, 422: {}}
 
     @router.get("/analyses", responses={401: {}, 422: {}})
     async def analyses(
@@ -256,6 +262,18 @@ def build_tda_routers(
         analysis_id: uuid.UUID, window_id: uuid.UUID, _: Reader, session: Session
     ) -> LandscapeOut:
         return await get_landscape(session, analysis_id, window_id)
+
+    @router.get("/analyses/{analysis_id}/windows/{window_id}/complex", responses=complex_errors)
+    async def complex_at_scale(
+        analysis_id: uuid.UUID,
+        window_id: uuid.UUID,
+        _: Reader,
+        session: Session,
+        scale: Annotated[float, Query(ge=0.0, le=SCALE_MAX, description="Filtration scale")],
+    ) -> ComplexOut:
+        """The window's complex at ``scale``: its edges, filled triangles, components, and the
+        loops (H1) alive there, each with one cycle of assets (C-FR-23)."""
+        return await get_complex(session, analysis_id, window_id, scale)
 
     @router.get("/analyses/{analysis_id}/scores", responses=read_errors)
     async def scores(analysis_id: uuid.UUID, _: Reader, session: Session) -> list[ScoreOut]:

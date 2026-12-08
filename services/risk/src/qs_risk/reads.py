@@ -14,6 +14,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from qs_risk.analyses import reconcile
+from qs_risk.domain.tda.filtration import complex_at
 from qs_risk.models import (
     betti_sequence,
     distance_matrix,
@@ -35,10 +36,12 @@ from qs_risk.schemas import (
     AnalysisOut,
     AnalysisPage,
     BettiOut,
+    ComplexOut,
     DiagramOut,
     DistanceOut,
     DroppedOut,
     LandscapeOut,
+    LoopOut,
     ScoreOut,
     TransitionOut,
     WindowOut,
@@ -219,10 +222,10 @@ def _grid(analysis: Mapping[str, Any]) -> list[float]:
     return grid
 
 
-async def get_distance(
-    session: AsyncSession, analysis_id: uuid.UUID, window_id: uuid.UUID
-) -> DistanceOut:
-    _, window = await _analysed_window(session, analysis_id, window_id)
+async def _distance_matrix(
+    session: AsyncSession, window_id: uuid.UUID, n: int
+) -> np.ndarray[Any, np.dtype[np.float64]]:
+    """The full n x n matrix, rebuilt from the stored upper triangle."""
     condensed = (
         await session.execute(
             select(distance_matrix.c.condensed).where(distance_matrix.c.window_id == window_id)
@@ -230,15 +233,44 @@ async def get_distance(
     ).scalar_one_or_none()
     if condensed is None:
         raise not_found("Distance matrix")
-    n = len(window.symbols)
     distance = np.zeros((n, n), dtype=np.float64)
     distance[np.triu_indices(n, k=1)] = np.asarray(condensed, dtype=np.float64)
-    distance = distance + distance.T
+    result: np.ndarray[Any, np.dtype[np.float64]] = distance + distance.T
+    return result
+
+
+async def get_distance(
+    session: AsyncSession, analysis_id: uuid.UUID, window_id: uuid.UUID
+) -> DistanceOut:
+    _, window = await _analysed_window(session, analysis_id, window_id)
+    distance = await _distance_matrix(session, window_id, len(window.symbols))
     return DistanceOut(
         window_id=window_id,
         symbols=list(window.symbols),
         distance=distance.tolist(),
         correlation=(1.0 - distance**2 / 2.0).tolist(),
+    )
+
+
+async def get_complex(
+    session: AsyncSession, analysis_id: uuid.UUID, window_id: uuid.UUID, scale: float
+) -> ComplexOut:
+    """The complex at ``scale``, computed from the stored distance matrix by the domain's
+    :func:`complex_at`: the only read that computes, and it computes from a stored row."""
+    _, window = await _analysed_window(session, analysis_id, window_id)
+    distance = await _distance_matrix(session, window_id, len(window.symbols))
+    shape = complex_at(distance, scale)
+    return ComplexOut(
+        window_id=window_id,
+        scale=scale,
+        symbols=list(window.symbols),
+        edges=[list(edge) for edge in shape.edges],
+        triangles=[list(triangle) for triangle in shape.triangles],
+        components=shape.components,
+        loops=[
+            LoopOut(birth=loop.birth, death=loop.death, cycle=list(loop.cycle))
+            for loop in shape.loops
+        ],
     )
 
 

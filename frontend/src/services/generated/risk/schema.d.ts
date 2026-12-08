@@ -141,6 +141,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/risk/tda/analyses/{analysis_id}/windows/{window_id}/complex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Complex At Scale
+         * @description The window's complex at ``scale``: its edges, filled triangles, components, and the
+         *     loops (H1) alive there, each with one cycle of assets (C-FR-23).
+         */
+        get: operations["complex_at_scale_api_risk_tda_analyses__analysis_id__windows__window_id__complex_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/risk/tda/analyses/{analysis_id}/windows/{window_id}/diagram": {
         parameters: {
             query?: never;
@@ -471,6 +492,87 @@ export interface components {
             window_id: string;
         };
         /**
+         * ComplexOut
+         * @description A window's Vietoris-Rips complex at one scale, computed from its stored distance matrix
+         *     (C-FR-23).
+         * @example {
+         *       "components": 1,
+         *       "edges": [
+         *         [
+         *           0,
+         *           1
+         *         ],
+         *         [
+         *           0,
+         *           3
+         *         ],
+         *         [
+         *           1,
+         *           2
+         *         ],
+         *         [
+         *           2,
+         *           3
+         *         ]
+         *       ],
+         *       "loops": [
+         *         {
+         *           "birth": 1,
+         *           "cycle": [
+         *             0,
+         *             1,
+         *             2,
+         *             3
+         *           ],
+         *           "death": 1.414
+         *         }
+         *       ],
+         *       "scale": 1.2,
+         *       "symbols": [
+         *         "AAPL",
+         *         "MSFT",
+         *         "JPM",
+         *         "XOM"
+         *       ],
+         *       "triangles": [],
+         *       "window_id": "7e1d2c3b-4a5f-4e6d-8c7b-9a0f1e2d3c4b"
+         *     }
+         */
+        ComplexOut: {
+            /**
+             * Components
+             * @description Connected components at the scale (Betti 0)
+             */
+            components: number;
+            /**
+             * Edges
+             * @description Pairs of symbol indices with D <= scale
+             */
+            edges: number[][];
+            /**
+             * Loops
+             * @description H1 features alive at the scale (birth <= scale < death): Betti 1
+             */
+            loops: components["schemas"]["LoopOut"][];
+            /**
+             * Scale
+             * @description The filtration scale epsilon, a distance in [0, 2]
+             */
+            scale: number;
+            /** Symbols */
+            symbols: string[];
+            /**
+             * Triangles
+             * @description Triples of symbol indices whose three distances are all <= scale
+             */
+            triangles: number[][];
+            /**
+             * Window Id
+             * Format: uuid
+             */
+            window_id: string;
+        };
+        /**
          * DiagramOut
          * @description A window's persistence pairs: finite pairs only, with death after birth.
          * @example {
@@ -634,6 +736,27 @@ export interface components {
              * Format: uuid
              */
             window_id: string;
+        };
+        /**
+         * LoopOut
+         * @description An H1 feature alive at the chosen scale and one cycle of assets that represents it.
+         */
+        LoopOut: {
+            /**
+             * Birth
+             * @description Length of the edge whose entry created the loop
+             */
+            birth: number;
+            /**
+             * Cycle
+             * @description Indices into symbols, in order round the loop, starting with the edge that created it; empty if no cycle could be traced
+             */
+            cycle: number[];
+            /**
+             * Death
+             * @description Length of the edge whose entry closed it
+             */
+            death: number;
         };
         /**
          * Problem
@@ -1243,6 +1366,70 @@ export interface operations {
                 };
             };
             /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    complex_at_scale_api_risk_tda_analyses__analysis_id__windows__window_id__complex_get: {
+        parameters: {
+            query: {
+                /** @description Filtration scale */
+                scale: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                analysis_id: string;
+                window_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplexOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;

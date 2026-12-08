@@ -37,6 +37,7 @@ MATRIX: dict[tuple[str, str], frozenset[Role] | None] = {
     ("GET", W + "/diagram"): ALL_ROLES,
     ("GET", W + "/betti"): ALL_ROLES,
     ("GET", W + "/landscape"): ALL_ROLES,
+    ("GET", W + "/complex"): ALL_ROLES,
     ("GET", A + "/scores"): ALL_ROLES,
     ("GET", A + "/transitions"): ALL_ROLES,
 }
@@ -91,6 +92,8 @@ async def test_every_route_has_the_expected_status_per_role(
         if allowed is None:
             continue
         url = API + path.format(analysis_id=analysis_id, window_id=window_id)
+        if path.endswith("/complex"):
+            url += "?scale=1.0"
         for who, headers in callers:
             body = None
             if method == "POST":
