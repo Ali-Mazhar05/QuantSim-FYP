@@ -8,6 +8,7 @@ import PageHeader from '../../components/layout/PageHeader'
 import EmptyState from '../../components/status/EmptyState'
 import ErrorNote from '../../components/status/ErrorNote'
 import ProgressBar from '../../components/status/ProgressBar'
+import { useDemoStore } from '../../demo/demoState'
 import { useCan } from '../../demo/useCan'
 import { classifyError } from '../../hooks/apiError'
 import { useEnvironments } from '../../hooks/useEnvironments'
@@ -18,11 +19,16 @@ import { errorMessage } from '../auth/authShared'
 
 type Series = { key: string; candles: Candle[] } | { key: string; error: string }
 
+/** Many environments share a name, so each is told apart by when it was created. */
+const label = (name: string, createdAt: string) =>
+  createdAt ? `${name} · ${new Date(createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : name
+
 export default function Replay() {
   const canControl = useCan('create_market_environments')
   const { environments, error, active } = useEnvironments()
   const { session, loaded, error: sessionError } = useReplaySession(active?.id)
   const controls = useReplayControls(active?.id, active?.status === 'Active')
+  const setActiveEnvironment = useDemoStore((s) => s.setActiveEnvironment)
   const [series, setSeries] = useState<Series | null>(null)
   // while the slider is held the page shows where it is, and only on release is the server told
   const [seeking, setSeeking] = useState<number | null>(null)
@@ -80,6 +86,28 @@ export default function Replay() {
   return (
     <div className="qs-fade-in flex flex-col gap-6" data-testid="page-replay">
       <PageHeader title="Replay" description="Step through a historical market environment session by session." />
+      {active && environments && environments.length > 1 && (
+        <label className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-muted)]">
+          Environment
+          <select
+            data-testid="replay-environment"
+            className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-xs text-[var(--color-text-primary)]"
+            value={active.id}
+            disabled={busy}
+            onChange={(e) => {
+              controls.reset()
+              setSeeking(null)
+              setActiveEnvironment(e.target.value)
+            }}
+          >
+            {environments.map((environment) => (
+              <option key={environment.id} value={environment.id}>
+                {label(environment.name, environment.createdAt)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <Panel
         title={active ? `${active.name} — ${active.type}` : 'Replay'}
         subtitle={active ? `${active.start} → ${active.end} · ${active.frequency}` : undefined}

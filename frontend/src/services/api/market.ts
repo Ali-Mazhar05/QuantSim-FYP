@@ -108,6 +108,12 @@ export async function getCandleSeries(instrumentId: string, window: CandleWindow
   return body.items.map(toCandle)
 }
 
+/** Session date of the instrument's latest stored close, or null when it has none. */
+export async function getLatestSession(instrumentId: string): Promise<string | null> {
+  const quote = await apiGet('/api/market/instruments/{instrument_id}/quote', { path: { instrument_id: instrumentId } })
+  return quote.as_of
+}
+
 /** Period return, volatility and drawdown over the same kind of window. */
 export function getMetrics(instrumentId: string, window: CandleWindow): Promise<Metrics> {
   return apiGet('/api/market/instruments/{instrument_id}/metrics', {
@@ -160,6 +166,7 @@ const STATUS_NAMES: Record<ApiEnvironment['status'], MarketEnvironment['status']
 /** An environment as the prototype's pages show it, with the instrument ids kept for requests. */
 export interface Environment extends MarketEnvironment {
   instrumentIds: string[]
+  createdAt: string
 }
 
 function toEnvironment(e: ApiEnvironment): Environment {
@@ -170,6 +177,7 @@ function toEnvironment(e: ApiEnvironment): Environment {
     universe: e.universe,
     instruments: e.symbols,
     instrumentIds: e.instrument_ids,
+    createdAt: e.created_at,
     start: e.start_date,
     end: e.end_date,
     frequency: FREQUENCY_NAMES[e.frequency],
