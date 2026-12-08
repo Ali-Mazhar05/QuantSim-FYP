@@ -50,4 +50,4 @@ Risk Overview is not connected to the real TDA score in Iteration 2.
 - the loops (H1) born by ε in that window and in the window before it;
 - the landscape distance and its flag threshold.
 
-On Risk Overview, the TDA card shows the loops before and now, ε, the window and the analysis. It explains the score by the change in the loops (H1), against the flag threshold. The composite interpretation and the TDA alert each add one sentence, built from the same result, saying whether a regime shift is flagged and which window it ends in. The alert's time is the analysis's completion time. Stress Testing and ML Prediction are unchanged.
+On Risk Overview, the TDA card shows the loops before and now, ε, the window and the analysis, and explains the score in two short sentences, as the prototype's card did. The composite interpretation and the TDA alert each add one short sentence saying whether a regime shift is flagged and in which window. The alert's time is the analysis's completion time. Stress Testing and ML Prediction are unchanged.

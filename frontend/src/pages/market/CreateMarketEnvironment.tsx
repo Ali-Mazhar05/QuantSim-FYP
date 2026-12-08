@@ -4,21 +4,26 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import CandlestickChart from '../../components/charts/CandlestickChart'
 import Button from '../../components/forms/Button'
+import DateRange from '../../components/forms/DateRange'
+import { isInverted } from '../../components/forms/dateWindow'
 import Panel from '../../components/layout/Panel'
 import PageHeader from '../../components/layout/PageHeader'
 import EmptyState from '../../components/status/EmptyState'
 import { useDemoStore } from '../../demo/demoState'
 import { useNotifications } from '../../demo/notifications'
 import { useCreateEnvironment } from '../../hooks/useCreateEnvironment'
-import { type Candle, type MarketInstrument, getCandles, listInstruments } from '../../services/api/market'
+import { type Candle, type MarketInstrument, getCandles, getLatestSession, listInstruments } from '../../services/api/market'
 import type { MarketEnvironment } from '../../types'
 import { errorMessage } from '../auth/authShared'
 
-// The prototype's data window, basket and starting selection: what the page shows is what
+// The default data window (the end moves to the latest stored session), basket and starting selection: what the page shows is what
 // is saved
 const UNIVERSE = 'US Technology Basket'
-const START = '2025-01-01'
-const END = '2026-06-30'
+const DEFAULT_START = '2025-01-01'
+// Used only when no selected instrument reports a latest session
+const DEFAULT_END = '2026-06-30'
+/** Below this many days some models have too few returns to calibrate. */
+const SHORT_WINDOW_DAYS = 365
 const DEFAULT_SELECTION = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL']
 
 type Preview = { symbol: string; candles: Candle[] } | { symbol: string; error: string }
@@ -61,6 +66,29 @@ export default function CreateMarketEnvironment() {
     setSelected((s) => (s.includes(sym) ? s.filter((x) => x !== sym) : [...s, sym]))
   }
 
+  // The latest stored session of each selected instrument; null when it cannot be told
+  const [sessions, setSessions] = useState<Record<string, string | null>>({})
+  const selectedIds = (instruments ?? []).filter((i) => selected.includes(i.symbol)).map((i) => i.id)
+  const unknownIds = selectedIds.filter((id) => sessions[id] === undefined).join()
+  useEffect(() => {
+    if (!unknownIds) return
+    let cancelled = false
+    void Promise.all(
+      unknownIds.split(',').map(async (id) => [id, await getLatestSession(id).catch(() => null)] as const),
+    ).then((found) => !cancelled && setSessions((known) => ({ ...known, ...Object.fromEntries(found) })))
+    return () => {
+      cancelled = true
+    }
+  }, [unknownIds])
+
+  // The window ends where the least up to date selected instrument ends, unless the user chose
+  const latest = selectedIds.flatMap((id) => sessions[id] ?? []).sort()[0]
+  const [chosen, setChosen] = useState<{ from?: string; to?: string }>({})
+  const start = chosen.from ?? DEFAULT_START
+  const end = chosen.to ?? latest ?? DEFAULT_END
+  const validWindow = start !== '' && end !== '' && start !== end && !isInverted(start, end)
+  const shortWindow = validWindow && (Date.parse(end) - Date.parse(start)) / 86_400_000 < SHORT_WINDOW_DAYS
+
   // The preview is the picked instrument's series over the data window, else the first selected one's
   const [picked, setPicked] = useState<string | undefined>(undefined)
   const previewed = picked && selected.includes(picked) ? picked : selected[0]
@@ -68,15 +96,15 @@ export default function CreateMarketEnvironment() {
   const referenceId = reference?.id
   const referenceSymbol = reference?.symbol
   useEffect(() => {
-    if (!referenceId || !referenceSymbol) return
+    if (!referenceId || !referenceSymbol || !validWindow) return
     let cancelled = false
-    getCandles(referenceId, START, END)
+    getCandles(referenceId, start, end)
       .then((candles) => !cancelled && setPreview({ symbol: referenceSymbol, candles }))
       .catch((error: unknown) => !cancelled && setPreview({ symbol: referenceSymbol, error: errorMessage(error) }))
     return () => {
       cancelled = true
     }
-  }, [referenceId, referenceSymbol])
+  }, [referenceId, referenceSymbol, start, end, validWindow])
 
   const shown = preview && preview.symbol === referenceSymbol ? preview : null
   let chart
@@ -87,7 +115,7 @@ export default function CreateMarketEnvironment() {
   } else if ('error' in shown) {
     chart = <p role="alert" className="text-sm text-[var(--color-risk-severe)]">{shown.error}</p>
   } else if (shown.candles.length === 0) {
-    chart = <EmptyState title="No observations in this window" description={`${shown.symbol} has no ingested sessions between ${START} and ${END}.`} />
+    chart = <EmptyState title="No observations in this window" description={`${shown.symbol} has no ingested sessions between ${start} and ${end}.`} />
   } else {
     chart = <CandlestickChart candles={shown.candles} height={180} />
   }
@@ -101,8 +129,8 @@ export default function CreateMarketEnvironment() {
         type,
         universe: UNIVERSE,
         instrumentIds: ids,
-        start: START,
-        end: END,
+        start,
+        end,
         frequency: 'Daily',
       })
       setActiveEnvironment(environment.id)
@@ -187,15 +215,17 @@ export default function CreateMarketEnvironment() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title="Data Window">
+          <div className="mb-3 flex flex-col gap-2">
+            <DateRange from={start} to={end} latest={latest} onChange={(range) => setChosen({ from: range.from, to: range.to })} />
+            {latest && <p className="text-xs text-[var(--color-text-muted)]">Data for the selected instruments runs to {latest}.</p>}
+            {latest && end > latest && (
+              <p role="alert" className="text-xs text-[var(--color-risk-severe)]">There is no data after {latest} for every selected instrument.</p>
+            )}
+            {shortWindow && (
+              <p role="alert" className="text-xs text-[var(--color-risk-severe)]">Under a year of data: some models may refuse to calibrate.</p>
+            )}
+          </div>
           <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div>
-              <dt className="text-xs text-[var(--color-text-muted)]">Start</dt>
-              <dd className="mono mt-0.5 text-[var(--color-text-primary)]">{START}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-[var(--color-text-muted)]">End</dt>
-              <dd className="mono mt-0.5 text-[var(--color-text-primary)]">{END}</dd>
-            </div>
             <div>
               <dt className="text-xs text-[var(--color-text-muted)]">Frequency</dt>
               <dd className="mt-0.5 text-[var(--color-text-primary)]">Daily</dd>
@@ -232,7 +262,7 @@ export default function CreateMarketEnvironment() {
       </div>
 
       <div className="flex justify-end">
-        <Button icon={ArrowRight} disabled={saving || selected.length === 0} onClick={() => void create()}>
+        <Button icon={ArrowRight} disabled={saving || selected.length === 0 || unknownIds !== '' || !validWindow} onClick={() => void create()}>
           Continue to Simulation
         </Button>
       </div>

@@ -29,8 +29,8 @@ The prototype pages are already approved as the product's look. Iteration 2 wire
 
 - On stage 5, a table of the window's loops (H1). Each row gives the loop's birth, the scale at which it is filled in, and its state at ε. Each row also has a button that draws the complex at that loop's birth, while ε stays as it is for the analysis.
 - On stage 5, when a window has no loop, a message that says so, with a button that goes to the nearest window that has loops at ε.
-- On stage 7, a "what changed" panel. It shows the loops born by ε and their total persistence for the previous window and for this one, and the landscape distance against the flag threshold, with one sentence reading the result.
+- On stage 7, one "what changed" line: the loops born by ε and their total persistence in the previous window and in this one.
 - On stage 7, a chart of every window at ε, in two rows on one time axis: the regime-shift score and the loops born by ε. Flagged windows are marked, and clicking a window selects it.
 - On stage 7, a button that goes to the window flagged last.
 
-These additions use the prototype's existing styles, and the page layout does not change.
+These additions use the prototype's existing styles, and the page layout does not change. The page's text stays at the prototype's level: a short label or one line per element, with longer explanations kept in the Explain buttons and in tooltips.

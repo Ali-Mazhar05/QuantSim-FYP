@@ -10,6 +10,8 @@ const ROW = 90
 const PAD_LEFT = 32
 const PAD_RIGHT = 8
 const GAP = 22
+// Each row's title sits in its own band above the plot, so no curve runs through it
+const TITLE = 16
 
 const SERIES = [
   { key: 'beta0', label: 'β0 — components', color: 'var(--color-accent-strong)' },
@@ -43,14 +45,15 @@ export default function BettiCurves({
   const span = hi > lo ? hi - lo : 1
   const x = (v: number) => PAD_LEFT + ((v - lo) / span) * (WIDTH - PAD_LEFT - PAD_RIGHT)
   const curves = { beta0, beta1 }
-  const height = SERIES.length * ROW + (SERIES.length - 1) * GAP + 24
+  const height = SERIES.length * (TITLE + ROW) + (SERIES.length - 1) * GAP + 24
 
   return (
     <div className="w-full overflow-x-auto" data-testid="betti-curves">
       <svg viewBox={`0 0 ${WIDTH} ${height}`} className="w-full" style={{ minWidth: 480 }} role="img" aria-label="Betti curves β0 and β1 against the filtration scale ε">
         {SERIES.map((s, row) => {
           const values = curves[s.key]
-          const top = row * (ROW + GAP)
+          const block = row * (TITLE + ROW + GAP)
+          const top = block + TITLE
           const max = Math.max(1, ...values)
           const y = (v: number) => top + ROW - (v / max) * ROW
           return (
@@ -63,7 +66,7 @@ export default function BettiCurves({
               <text x={PAD_LEFT - 6} y={top + ROW} fontSize={10} textAnchor="end" fill="var(--color-text-muted)">
                 0
               </text>
-              <text x={PAD_LEFT + 4} y={top + 12} fontSize={10} fill="var(--color-text-muted)">
+              <text x={PAD_LEFT} y={block + 11} fontSize={10} fill="var(--color-text-secondary)">
                 {s.label}
               </text>
               <path d={stepPath(grid, values, x, y)} fill="none" stroke={s.color} strokeWidth={1.75} data-testid={`betti-${s.key}-path`} />
@@ -72,8 +75,8 @@ export default function BettiCurves({
         })}
         {epsilon !== undefined && epsilon >= lo && epsilon <= hi && (
           <g data-testid="betti-epsilon">
-            <line x1={x(epsilon)} x2={x(epsilon)} y1={0} y2={height - 24} stroke="var(--color-text-muted)" strokeDasharray="3 3" />
-            <text x={x(epsilon) + 3} y={10} fontSize={10} fill="var(--color-text-muted)">
+            <line x1={x(epsilon)} x2={x(epsilon)} y1={TITLE} y2={height - 24} stroke="var(--color-text-muted)" strokeDasharray="3 3" />
+            <text x={x(epsilon) + 3} y={TITLE + 10} fontSize={10} fill="var(--color-text-muted)">
               ε
             </text>
           </g>
