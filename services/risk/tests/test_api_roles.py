@@ -40,6 +40,7 @@ MATRIX: dict[tuple[str, str], frozenset[Role] | None] = {
     ("GET", W + "/complex"): ALL_ROLES,
     ("GET", A + "/scores"): ALL_ROLES,
     ("GET", A + "/transitions"): ALL_ROLES,
+    ("GET", A + "/signal"): ALL_ROLES,
 }
 
 

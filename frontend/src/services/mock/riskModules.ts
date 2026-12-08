@@ -2,6 +2,8 @@
 // Every risk view reads module metadata from here so that a run of one, two,
 // or all three modules renders from the same shape.
 
+import { scoreToLevel } from '../../components/status/RiskBadge'
+import type { TdaResult } from '../../demo/demoState'
 import type { RiskModuleDefinition, RiskModuleKey } from '../../types'
 import { ML_PREDICTION, STRESS_RESULT, TDA_ANALYSIS } from './data'
 
@@ -66,6 +68,66 @@ export const RISK_MODULES: Record<RiskModuleKey, RiskModuleDefinition> = {
       'The predicted drawdown probability increased primarily because correlation changes and volatility have moved sharply higher.',
     ],
   },
+}
+
+export type RiskModuleSet = Record<RiskModuleKey, RiskModuleDefinition>
+
+/** The TDA page has not published a result for the analysis it shows. */
+export const TDA_NOT_REPORTED = 'Open the TDA analysis to compute its score.'
+
+/**
+ * The TDA lens built from the result the TDA page published (ADR 10 amendment, DL-055): the
+ * regime-shift score of the latest window at the chosen ε, never the fixed mock score. A lens with
+ * no score carries the reason, and the composite leaves it out.
+ */
+export function tdaModule(result: TdaResult | null): RiskModuleDefinition {
+  const base = RISK_MODULES.tda
+  if (!result) {
+    return { ...base, score: 0, level: 'LOW', metrics: [], explanation: [TDA_NOT_REPORTED], unscoredReason: TDA_NOT_REPORTED }
+  }
+  const epsilon = `ε = ${result.scale.toFixed(3)}${result.exploratory ? ' (exploratory)' : ''}`
+  const metrics: RiskModuleDefinition['metrics'] = [
+    result.flaggedAt
+      ? { label: 'Shift Detected', value: result.flaggedAt, tone: 'negative' }
+      : { label: 'Shift Detected', value: 'None at this ε' },
+    { label: 'Window', value: `${result.windowLength} sessions` },
+    { label: 'Scale', value: epsilon },
+    { label: 'Latest Window', value: result.windowEnd },
+  ]
+  const flagged = result.flaggedAt
+    ? `The latest window flagged as a regime shift ends ${result.flaggedAt}.`
+    : 'No window is flagged as a regime shift at this scale.'
+  const exploratory = result.exploratory
+    ? ['This ε is neither the analysis default nor 2, so the result is exploratory.']
+    : []
+  if (result.score === null) {
+    const reason = result.reason ?? TDA_NOT_REPORTED
+    return {
+      ...base,
+      score: 0,
+      level: 'LOW',
+      metrics,
+      explanation: [`The latest window ending ${result.windowEnd} has no regime-shift score: ${reason}.`, flagged, ...exploratory],
+      unscoredReason: reason,
+    }
+  }
+  const score = Math.round(result.score)
+  return {
+    ...base,
+    score,
+    level: scoreToLevel(score),
+    metrics,
+    explanation: [
+      `The regime-shift score of the window ending ${result.windowEnd} is ${score} / 100 at ${epsilon}: how far its persistence landscape moved from the window before, against the moves of the trailing year.`,
+      flagged,
+      ...exploratory,
+    ],
+  }
+}
+
+/** The registry with the TDA lens replaced by the published result. */
+export function liveRiskModules(tda: TdaResult | null): RiskModuleSet {
+  return { ...RISK_MODULES, tda: tdaModule(tda) }
 }
 
 export function sortModuleKeys(keys: RiskModuleKey[]): RiskModuleKey[] {

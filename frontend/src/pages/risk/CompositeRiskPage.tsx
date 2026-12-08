@@ -130,6 +130,17 @@ export default function CompositeRiskPage() {
                     <td className="mono py-2 text-[var(--color-text-secondary)]">{row.contributionPct}%</td>
                   </tr>
                 ))}
+                {composite.unscored.map((u) => (
+                  <tr key={u.key} className="border-t border-[var(--color-border)] text-[var(--color-text-muted)]">
+                    <td className="py-2 pr-3">{u.title}</td>
+                    <td className="py-2 pr-3">—</td>
+                    <td className="py-2 pr-3" title={u.reason}>
+                      <StatusPill tone="warning">No score</StatusPill>
+                    </td>
+                    <td className="py-2 pr-3">—</td>
+                    <td className="py-2">—</td>
+                  </tr>
+                ))}
                 {missing.map((key) => (
                   <tr key={key} className="border-t border-[var(--color-border)] text-[var(--color-text-muted)]">
                     <td className="py-2 pr-3">{RISK_MODULES[key].title}</td>

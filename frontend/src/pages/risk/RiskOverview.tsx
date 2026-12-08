@@ -26,7 +26,7 @@ export default function RiskOverview() {
   const navigate = useNavigate()
   const queueRiskModules = useDemoStore((s) => s.queueRiskModules)
   const resetRiskAnalysis = useDemoStore((s) => s.resetRiskAnalysis)
-  const { status, completed, completedModules, nextPending, composite } = useRiskAnalysis()
+  const { modules, status, completed, nextPending, composite } = useRiskAnalysis()
 
   const [picked, setPicked] = useState<RiskModuleKey[]>(RISK_MODULE_ORDER)
   const selected = useMemo(() => picked.filter((k) => status[k] !== 'complete'), [picked, status])
@@ -86,7 +86,7 @@ export default function RiskOverview() {
       >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {RISK_MODULE_ORDER.map((key) => {
-            const mod = RISK_MODULES[key]
+            const mod = modules[key]
             const Icon = MODULE_ICONS[key]
             const state = status[key]
             const isSelected = selected.includes(key)
@@ -104,7 +104,9 @@ export default function RiskOverview() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <Icon size={18} className="text-[var(--color-accent-strong)]" />
-                  {state === 'complete' ? (
+                  {state === 'complete' && mod.unscoredReason !== undefined ? (
+                    <StatusPill tone="warning">No score</StatusPill>
+                  ) : state === 'complete' ? (
                     <RiskBadge level={mod.level} size="sm" />
                   ) : state === 'running' ? (
                     <StatusPill tone="info">Running</StatusPill>
@@ -120,10 +122,21 @@ export default function RiskOverview() {
 
                 {state === 'complete' ? (
                   <>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="mono text-2xl font-semibold text-[var(--color-text-primary)]">{mod.score}</span>
-                      <span className="text-xs text-[var(--color-text-muted)]">/ 100</span>
-                    </div>
+                    {mod.unscoredReason !== undefined ? (
+                      <p data-testid={`${key}-unscored`} className="text-xs text-[var(--color-text-secondary)]">
+                        No score: {mod.unscoredReason}. It is left out of the composite.
+                      </p>
+                    ) : (
+                      <div className="flex items-baseline gap-1.5">
+                        <span
+                          data-testid={`${key}-score`}
+                          className="mono text-2xl font-semibold text-[var(--color-text-primary)]"
+                        >
+                          {mod.score}
+                        </span>
+                        <span className="text-xs text-[var(--color-text-muted)]">/ 100</span>
+                      </div>
+                    )}
                     <dl className="flex flex-col gap-1.5 border-t border-[var(--color-border)] pt-3 text-xs">
                       {mod.metrics.map((m) => (
                         <div key={m.label} className="flex items-center justify-between gap-2">
@@ -211,7 +224,7 @@ export default function RiskOverview() {
 
       {completed.length >= 2 && composite && (
         <Panel title="Module Comparison" subtitle={composite.coverageNote}>
-          <ContributionBars data={completedModules.map((m) => ({ label: m.short, value: m.score }))} suffix="" />
+          <ContributionBars data={composite.breakdown.map((m) => ({ label: m.short, value: m.score }))} suffix="" />
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="text-[var(--color-text-muted)]">

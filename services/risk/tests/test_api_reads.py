@@ -17,6 +17,8 @@ from sqlalchemy import text, update
 from qs_risk.adapters.file_correlations import FileCorrelationSource
 from qs_risk.domain.tda import GRID
 from qs_risk.domain.tda.filtration import complex_at
+from qs_risk.domain.tda.landscape import landscapes, norms
+from qs_risk.domain.tda.scale import cut, default_scale
 from qs_risk.models import job, tda_analysis
 from qs_risk.settings import RiskSettings
 from qs_template import Database
@@ -202,6 +204,71 @@ async def test_a_scale_outside_0_to_2_or_missing_is_422(reads: Reads) -> None:
     for params in ({"scale": -0.1}, {"scale": 2.5}, {"scale": "x"}, {}):
         response = await reads.get(url, **params)
         assert response.status_code == 422, params
+
+
+async def test_the_signal_at_2_is_the_stored_scores_and_transitions(reads: Reads) -> None:
+    # every correlation distance is at most 2, so cutting there changes nothing (ADR 07 D11)
+    signal = await reads.ok(f"{reads.base}/signal", scale=2.0)
+    stored = {s["window_id"]: s for s in await reads.ok(f"{reads.base}/scores")}
+    flags = {t["window_id"]: t for t in await reads.ok(f"{reads.base}/transitions")}
+    assert [w["window_id"] for w in signal["windows"]] == [w["id"] for w in await reads.windows()]
+    assert signal["scale"] == 2.0 and signal["exploratory"] is False
+    for w in signal["windows"]:
+        score = stored[w["window_id"]]
+        if score["score"] is None:
+            assert w["complexity"] is None and w["complexity_reason"] == score["reason"]
+        else:
+            assert w["complexity"] == pytest.approx(score["score"])
+        flag = flags.get(w["window_id"])
+        if flag is None:
+            assert w["landscape_distance"] is None and w["flagged"] is False
+        else:
+            assert w["landscape_distance"] == pytest.approx(flag["landscape_distance"])
+            assert w["flagged"] == flag["flagged"]
+            assert (w["threshold"] is None) == (flag["threshold"] is None)
+
+
+async def test_the_signal_defaults_to_the_median_birth_of_the_most_persistent_loops(
+    reads: Reads,
+) -> None:
+    windows = await reads.windows()
+    diagrams = [
+        None
+        if w["skipped_reason"]
+        else np.asarray(
+            (await reads.ok(f"{reads.base}/windows/{w['id']}/diagram"))["h1"], dtype=np.float64
+        ).reshape(-1, 2)
+        for w in windows
+    ]
+    signal = await reads.ok(f"{reads.base}/signal")
+    assert signal["default_scale"] == pytest.approx(default_scale(diagrams))
+    assert signal["scale"] == signal["default_scale"] and signal["exploratory"] is False
+    skipped = signal["windows"][SKIPPED_AT]
+    assert skipped["l1"] is None and skipped["shift_reason"] == SKIPPED
+    assert signal["windows"][SKIPPED_AT + 1]["shift_reason"] == "the window before was skipped"
+    elsewhere = 1.0 if abs(signal["default_scale"] - 1.0) > 1e-6 else 1.1
+    assert (await reads.ok(f"{reads.base}/signal", scale=elsewhere))["exploratory"] is True
+
+
+async def test_the_landscape_at_a_scale_is_the_stored_diagram_cut_there(reads: Reads) -> None:
+    window = (await reads.windows())[DROPPED_AT]
+    url = f"{reads.base}/windows/{window['id']}"
+    h1 = np.asarray((await reads.ok(f"{url}/diagram"))["h1"], dtype=np.float64).reshape(-1, 2)
+    stored = await reads.ok(f"{url}/landscape")
+    assert await reads.ok(f"{url}/landscape", scale=2.0) == pytest.approx(stored)
+    for scale in (0.0, 0.9, 1.2):
+        got = await reads.ok(f"{url}/landscape", scale=scale)
+        levels = landscapes(cut(h1, scale), GRID)
+        assert np.allclose(got["levels"], levels)
+        assert (got["l1"], got["l2"]) == pytest.approx(norms(levels, GRID))
+
+
+async def test_a_signal_or_landscape_scale_outside_0_to_2_is_422(reads: Reads) -> None:
+    window = (await reads.windows())[DROPPED_AT]["id"]
+    for url in (f"{reads.base}/signal", f"{reads.base}/windows/{window}/landscape"):
+        for scale in (-0.1, 2.5):
+            assert (await reads.get(url, scale=scale)).status_code == 422, (url, scale)
+    assert (await reads.get(f"{API}/tda/analyses/{uuid.uuid4()}/signal")).status_code == 404
 
 
 async def test_scores_and_transitions_are_in_time_order(reads: Reads) -> None:
