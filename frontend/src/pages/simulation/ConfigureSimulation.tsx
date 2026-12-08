@@ -48,11 +48,14 @@ export default function ConfigureSimulation() {
   const chosen = MODELS.find((m) => m.id === model)
   const symbols = active?.instruments ?? []
   const check = checkRunSize(size, symbols.length, limits)
+  // the instrument the calibration summary shows: the picked one, else the environment's first
+  const [picked, setPicked] = useState<string | undefined>(undefined)
+  const shownId = picked && active?.instrumentIds.includes(picked) ? picked : active?.instrumentIds[0]
   const fitted = active
     ? calibrations?.find(
         (c) =>
           c.calibration?.model === model &&
-          c.calibration.instrument_id === active.instrumentIds[0] &&
+          c.calibration.instrument_id === shownId &&
           c.calibration.window_start === active.start &&
           c.calibration.window_end === active.end,
       )
@@ -184,7 +187,24 @@ export default function ConfigureSimulation() {
           title="Calibration Summary"
           subtitle={active ? `${chosen?.name} on ${active.start} to ${active.end}` : undefined}
           action={
-            <StatusPill tone={fitted ? 'success' : 'neutral'}>{fitted ? 'Fitted' : 'Fitted when the run starts'}</StatusPill>
+            <div className="flex items-center gap-2">
+              {active && active.instrumentIds.length > 1 && (
+                <select
+                  aria-label="Instrument"
+                  data-testid="calibration-instrument"
+                  className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-xs"
+                  value={shownId}
+                  onChange={(e) => setPicked(e.target.value)}
+                >
+                  {active.instrumentIds.map((id, i) => (
+                    <option key={id} value={id}>
+                      {active.instruments[i] ?? id}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <StatusPill tone={fitted ? 'success' : 'neutral'}>{fitted ? 'Fitted' : 'Fitted when the run starts'}</StatusPill>
+            </div>
           }
         >
           {fitted?.calibration ? (
