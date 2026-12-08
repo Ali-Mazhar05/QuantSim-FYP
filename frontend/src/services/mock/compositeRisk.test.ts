@@ -42,25 +42,23 @@ describe('the live TDA lens', () => {
     expect(mod.completedAt).toBe('2026-12-04T10:00:03Z')
   })
 
-  it('explains the score by the change in the loops (H1) and names the analysis', () => {
+  it('explains the score in two sentences, by the loops (H1)', () => {
     const mod = tdaModule(RESULT)
     expect(mod.explanation).toEqual([
-      'From the window before to the one ending 2025-04-30, the loops (H1) born by ε = 1.250 went from 2 to 3, and the persistence landscape moved 0.00294 against a flag threshold of 0.00533.',
-      'Against the trailing year of window-to-window moves that scores 69 / 100 (50 is a typical move), the regime-shift score.',
-      '1 window of the analysis is flagged as a regime shift at this ε; the latest up to this one ends 2025-04-23.',
-      'Analysis of 8 names, 2025-01-02 to 2025-04-30, read live from the risk service.',
+      'The loops (H1) between the assets reorganised past the threshold in the window ending 2025-04-23: a regime shift.',
+      'Regime-shift score for the window ending 2025-04-30, at ε = 1.250.',
     ])
-    expect(mod.summary).toContain('the loops (H1) of the window ending 2025-04-23 reorganised past the threshold')
+    expect(mod.summary).toBe('Topology analysis flags a regime shift in the window ending 2025-04-23.')
   })
 
   it('labels an exploratory ε and says when no shift is flagged', () => {
     const result = { ...RESULT, scale: 1.3, exploratory: true, flaggedAt: null, flaggedCount: 0 }
     expect(value('Scale', result)).toBe('ε = 1.300 (exploratory)')
     expect(value('Shift Detected', result)).toBe('None at this ε')
-    expect(tdaModule(result).explanation).toContain('No window up to this one is flagged as a regime shift at this ε.')
-    expect(tdaModule(result).explanation.at(-1)).toBe(
-      'This ε is neither the analysis default nor 2, so the result is exploratory.',
-    )
+    expect(tdaModule(result).explanation).toEqual([
+      'The loops (H1) between the assets changed within their usual range: no regime shift is flagged.',
+      'Regime-shift score for the window ending 2025-04-30, at ε = 1.300, exploratory.',
+    ])
   })
 
   it('has no score, and says why, when the window has none or nothing was published', () => {
@@ -100,11 +98,11 @@ describe('the composite with the live TDA lens', () => {
   it('says what the topology analysis found: a flagged shift, or a score with none', () => {
     const flagged = buildCompositeRisk(['stress', 'tda'], liveRiskModules(RESULT))
     expect(flagged?.interpretation).toContain(
-      'Topology analysis flags a regime shift in how the portfolio assets move together: the loops (H1) of the window ending 2025-04-23 reorganised past the threshold.',
+      'Topology analysis flags a regime shift in the window ending 2025-04-23.',
     )
     const quiet = buildCompositeRisk(['stress', 'tda'], liveRiskModules({ ...RESULT, score: 12, flaggedAt: null, flaggedCount: 0 }))
     expect(quiet?.interpretation).toContain(
-      'Topology analysis scores the latest change in how the portfolio assets move together at 12 / 100, with no regime shift flagged.',
+      'Topology analysis flags no regime shift (score 12 / 100).',
     )
   })
 })
@@ -114,7 +112,7 @@ describe('the TDA alert', () => {
     const high = liveRiskModules({ ...RESULT, score: 91 })
     const alerts = buildRiskAlerts(buildCompositeRisk(['tda'], high), high)
     expect(alerts.map((a) => a.detail)).toEqual([
-      'Regime-shift score 91 / 100 crossed the alert line of 50. Topology analysis flags a regime shift in how the portfolio assets move together: the loops (H1) of the window ending 2025-04-23 reorganised past the threshold.',
+      'Regime-shift score 91 / 100 crossed the alert line of 50. Topology analysis flags a regime shift in the window ending 2025-04-23.',
     ])
     expect(alerts[0].createdAt).toBe('2026-12-04T10:00:03Z')
 

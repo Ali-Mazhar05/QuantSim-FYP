@@ -97,20 +97,7 @@ export function tdaModule(result: TdaResult | null): RiskModuleDefinition {
     { label: 'Window', value: `${result.windowLength} sessions to ${result.windowEnd}` },
     { label: 'Analysis', value: result.analysisLabel },
   ]
-  const changed =
-    result.loops === null || result.loopsBefore === null || result.distance === null
-      ? `The window ending ${result.windowEnd} has no analysed window just before it to compare with.`
-      : `From the window before to the one ending ${result.windowEnd}, the loops (H1) born by ${epsilon} went from ${result.loopsBefore} to ${result.loops}, and the persistence landscape moved ${String(Number(result.distance.toPrecision(3)))}` +
-        (result.threshold === null
-          ? ' (too few earlier windows for a flag threshold yet).'
-          : ` against a flag threshold of ${String(Number(result.threshold.toPrecision(3)))}.`)
-  const flagged = result.flaggedAt
-    ? `${result.flaggedCount} ${result.flaggedCount === 1 ? 'window of the analysis is flagged as a regime shift' : 'windows of the analysis are flagged as regime shifts'} at this ε; the latest up to this one ends ${result.flaggedAt}.`
-    : 'No window up to this one is flagged as a regime shift at this ε.'
-  const source = `Analysis of ${result.analysisLabel}, read live from the risk service.`
-  const exploratory = result.exploratory
-    ? ['This ε is neither the analysis default nor 2, so the result is exploratory.']
-    : []
+  const at = `ε = ${result.scale.toFixed(3)}${result.exploratory ? ', exploratory' : ''}`
   const common = { ...base, metrics, completedAt: result.completedAt }
   if (result.score === null) {
     const reason = result.reason ?? TDA_NOT_REPORTED
@@ -118,7 +105,7 @@ export function tdaModule(result: TdaResult | null): RiskModuleDefinition {
       ...common,
       score: 0,
       level: 'LOW',
-      explanation: [`The window ending ${result.windowEnd} has no regime-shift score: ${reason}.`, changed, flagged, source, ...exploratory],
+      explanation: [`No regime-shift score for the window ending ${result.windowEnd}: ${reason}.`],
       summary: `Topology analysis has no regime-shift score for the window ending ${result.windowEnd}: ${reason}.`,
       unscoredReason: reason,
     }
@@ -129,15 +116,14 @@ export function tdaModule(result: TdaResult | null): RiskModuleDefinition {
     score,
     level: scoreToLevel(score),
     explanation: [
-      changed,
-      `Against the trailing year of window-to-window moves that scores ${score} / 100 (50 is a typical move), the regime-shift score.`,
-      flagged,
-      source,
-      ...exploratory,
+      result.flaggedAt
+        ? `The loops (H1) between the assets reorganised past the threshold in the window ending ${result.flaggedAt}: a regime shift.`
+        : 'The loops (H1) between the assets changed within their usual range: no regime shift is flagged.',
+      `Regime-shift score for the window ending ${result.windowEnd}, at ${at}.`,
     ],
     summary: result.flaggedAt
-      ? `Topology analysis flags a regime shift in how the portfolio assets move together: the loops (H1) of the window ending ${result.flaggedAt} reorganised past the threshold.`
-      : `Topology analysis scores the latest change in how the portfolio assets move together at ${score} / 100, with no regime shift flagged.`,
+      ? `Topology analysis flags a regime shift in the window ending ${result.flaggedAt}.`
+      : `Topology analysis flags no regime shift (score ${score} / 100).`,
   }
 }
 

@@ -51,15 +51,18 @@ export default function NetworkGraph({
 
   return (
     <svg viewBox={`0 0 ${size} ${size}`} className="mx-auto block w-full" style={{ maxWidth: size }}>
-      {triangles.map(([a, b, c]) => (
-        <polygon
-          key={`t${a}-${b}-${c}`}
-          data-testid="complex-triangle"
-          points={[a, b, c].map((k) => `${nodes[k].x},${nodes[k].y}`).join(' ')}
-          fill="var(--color-accent)"
-          opacity={0.07}
-        />
-      ))}
+      {/* One light tint for the union of the filled triangles: drawn opaque inside a translucent
+          group, so thousands of overlapping triangles don't build up into a solid disk */}
+      <g opacity={0.14}>
+        {triangles.map(([a, b, c]) => (
+          <polygon
+            key={`t${a}-${b}-${c}`}
+            data-testid="complex-triangle"
+            points={[a, b, c].map((k) => `${nodes[k].x},${nodes[k].y}`).join(' ')}
+            fill="var(--color-accent)"
+          />
+        ))}
+      </g>
       {edges.map((e) => (
         <line
           key={`e${e.a}-${e.b}`}

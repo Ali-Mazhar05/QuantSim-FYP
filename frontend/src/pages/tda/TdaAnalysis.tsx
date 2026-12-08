@@ -156,15 +156,14 @@ function ScaleSlider({
         onChange={(event) => onChange(event.target.valueAsNumber)}
         className="w-full max-w-md accent-[var(--color-accent)]"
       />
-      <p className="text-xs text-[var(--color-text-muted)]" data-testid="threshold-default">
-        {kept ? 'Set by you for every window of this analysis. The analysis default is ' : 'The analysis default, '}
-        {defaultScale.toFixed(3)}: {DEFAULT_RULE}.
+      <p className="text-xs text-[var(--color-text-muted)]" data-testid="threshold-default" title={`The default is ${DEFAULT_RULE}`}>
+        Analysis default {defaultScale.toFixed(3)}
+        {exploratory && (
+          <span className="text-[var(--color-risk-elevated)]" data-testid="exploratory" title="Neither the analysis default nor 2, the two scales the study reports">
+            {' '}· exploratory ε
+          </span>
+        )}
       </p>
-      {exploratory && (
-        <p className="text-xs text-[var(--color-risk-elevated)]" data-testid="exploratory">
-          Exploratory: this ε is neither the analysis default nor 2, the two scales the study reports.
-        </p>
-      )}
       <div className="flex flex-wrap gap-2">
         {kept && (
           <Button variant="secondary" size="sm" onClick={onReset}>
@@ -173,7 +172,7 @@ function ScaleSlider({
         )}
         {value !== SCALE_MAX && (
           <Button variant="secondary" size="sm" onClick={() => onChange(SCALE_MAX)}>
-            Use ε = 2 (nothing cut)
+            Use ε = 2
           </Button>
         )}
       </div>
@@ -181,62 +180,19 @@ function ScaleSlider({
   )
 }
 
-/**
- * How the loops (H1) of the window shown changed from the window before, as the service computed
- * them at ε: the count and total persistence of the loops born by ε, the landscape distance and the
- * flag threshold. It reads the service's flag; it compares nothing itself (C-FR-16).
- */
+/** How the loops (H1) born by ε changed from the window before, as the service computed them. */
 function WhatChanged({ ws, before }: { ws: WindowSignal | null; before: WindowSignal | null }) {
-  if (!ws || ws.loops === null) return null
-  const heading = (
-    <h4 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
-      What changed in the loops (H1)
-    </h4>
-  )
-  if (!before || before.loops === null || ws.landscape_distance === null) {
-    return (
-      <div className="border-t border-[var(--color-border)] pt-3" data-testid="what-changed">
-        {heading}
-        <p className="text-sm text-[var(--color-text-secondary)]">
-          There is no analysed window just before this one, so there is nothing to compare its loops with.
-        </p>
-      </div>
-    )
-  }
-  const rows = [
-    { label: 'Loops born by ε', from: String(before.loops), to: String(ws.loops) },
-    { label: 'Their total persistence', from: norm(before.persistence ?? 0), to: norm(ws.persistence ?? 0) },
-  ]
+  if (!ws || ws.loops === null || !before || before.loops === null) return null
   return (
-    <div className="border-t border-[var(--color-border)] pt-3" data-testid="what-changed">
-      {heading}
-      <dl className="grid gap-1.5 text-sm sm:grid-cols-[auto_1fr]">
-        {rows.map((r) => (
-          <div key={r.label} className="contents">
-            <dt className="text-[var(--color-text-muted)]">{r.label}</dt>
-            <dd className="mono text-[var(--color-text-primary)]">
-              {r.from} → {r.to} <span className="text-xs text-[var(--color-text-muted)]">(window ending {before.window_end} → {ws.window_end})</span>
-            </dd>
-          </div>
-        ))}
-        <dt className="text-[var(--color-text-muted)]">Landscape distance</dt>
-        <dd className="mono text-[var(--color-text-primary)]">
-          {norm(ws.landscape_distance)}{' '}
-          <span className="text-xs text-[var(--color-text-muted)]">
-            {ws.threshold === null ? '(no flag threshold yet: fewer than 52 earlier distances)' : `(flag threshold ${norm(ws.threshold)})`}
-          </span>
-        </dd>
-      </dl>
-      <p className="mt-2 text-sm text-[var(--color-text-secondary)]" data-testid="what-changed-reading">
-        {ws.flagged
-          ? `The loop structure moved past the flag threshold, so this window is flagged as a regime shift: the way these assets move together reorganised between the windows ending ${before.window_end} and ${ws.window_end}.`
-          : ws.threshold === null
-            ? 'There are too few earlier windows for a flag threshold yet, so this move is not judged.'
-            : 'The loop structure moved less than the flag threshold, so no regime shift is flagged here.'}
-        {ws.shift !== null &&
-          ` Against the trailing year of window-to-window moves, this one scores ${ws.shift.toFixed(1)} / 100, where 50 is a typical move.`}
-      </p>
-    </div>
+    <p className="border-t border-[var(--color-border)] pt-3 text-sm" data-testid="what-changed">
+      <span className="text-[var(--color-text-muted)]">Loops born by ε</span>
+      <span className="mono text-[var(--color-text-primary)]">{before.loops} → {ws.loops}</span>
+      <span className="text-[var(--color-text-muted)]"> · total persistence </span>
+      <span className="mono text-[var(--color-text-primary)]">
+        {norm(before.persistence ?? 0)} → {norm(ws.persistence ?? 0)}
+      </span>
+      <span className="text-[var(--color-text-muted)]"> · since the window ending {before.window_end}</span>
+    </p>
   )
 }
 
@@ -277,10 +233,6 @@ function ComplexView({ complex, distance }: { complex: Complex; distance: Distan
           No loop is alive at this scale.
         </p>
       )}
-      <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-        Computed by the risk service from the stored distance matrix. Each loop (H1) is traced through the edge whose
-        entry created it; it lives until a triangle fills it in.
-      </p>
     </>
   )
 }
@@ -700,15 +652,11 @@ export default function TdaAnalysis() {
                                   const late = diagram.data.h1.length - reached.length
                                   return (
                                     <p className="mt-1 text-center text-sm text-[var(--color-text-secondary)]" data-testid="homology-at-epsilon">
-                                      Stopped at ε = {scale.toFixed(3)}: {count(reached.length, 'loop is', 'loops are')} born,{' '}
-                                      {alive} still alive there; {count(late, 'loop is', 'loops are')} born after ε and not reached.
+                                      At ε = {scale.toFixed(3)}: {count(reached.length, 'loop', 'loops')} born, {alive} alive
+                                      {late > 0 && `, ${late} not yet born`}
                                     </p>
                                   )
                                 })()}
-                              <p className="mt-1 text-center text-xs text-[var(--color-text-muted)]">
-                                The homology of the filtration stopped at ε, the stored diagram cut there as the service
-                                does: a feature still alive at ε is ringed and drawn at death ε; one born after ε is faded.
-                              </p>
                             </div>
                           </div>
                         )}
@@ -719,14 +667,10 @@ export default function TdaAnalysis() {
                             </h4>
                             {diagram.data.h1.length === 0 ? (
                               <div className="flex flex-col items-start gap-2" data-testid="no-h1">
-                                <p className="text-sm text-[var(--color-text-secondary)]">
-                                  No loop forms in this window at any scale, so its diagram has only components (H0) and its
-                                  landscape is flat. A loop is a ring of assets each tied to the next but not all to one
-                                  another; this window's assets never form one before they all join up.
-                                </p>
+                                <p className="text-sm text-[var(--color-text-secondary)]">No loops (H1) in this window.</p>
                                 {nearestWithLoops && nearestWithLoops.window_id !== tw.id && (
                                   <Button variant="secondary" size="sm" onClick={() => setChosenWindow(nearestWithLoops.window_id)}>
-                                    Go to window #{windowSeq(nearestWithLoops.window_id)}, which has loops at this ε
+                                    Go to window #{windowSeq(nearestWithLoops.window_id)}
                                   </Button>
                                 )}
                               </div>
@@ -751,10 +695,10 @@ export default function TdaAnalysis() {
                                         {scale === null
                                           ? '—'
                                           : birth > scale
-                                            ? 'born after ε, not reached'
+                                            ? 'not yet born'
                                             : death > scale
-                                              ? 'alive at ε'
-                                              : 'born and filled in by ε'}
+                                              ? 'alive'
+                                              : 'filled in'}
                                       </td>
                                       <td className="py-1.5 text-right">
                                         <Button variant="secondary" size="sm" onClick={() => setShownLoop({ windowId: tw.id, index: i })}>
@@ -769,9 +713,7 @@ export default function TdaAnalysis() {
                             {loopPair && (
                               <div className="mt-3 rounded border border-[var(--color-border)] p-3" data-testid="loop-view">
                                 <p className="mb-2 text-xs text-[var(--color-text-muted)]">
-                                  Loop {(shownLoop?.index ?? 0) + 1} drawn in the complex at its own birth, {loopPair[0].toFixed(3)},
-                                  where it first appears; it is filled in at {loopPair[1].toFixed(3)}. The analysis ε stays at{' '}
-                                  {(scale ?? 0).toFixed(3)}.
+                                  Loop {(shownLoop?.index ?? 0) + 1} at its birth, ε = {loopPair[0].toFixed(3)}
                                 </p>
                                 {loopComplex.error ? (
                                   <Failure error={loopComplex.error} onRetry={loopComplex.retry} />
@@ -798,18 +740,12 @@ export default function TdaAnalysis() {
                                 No Betti curve is stored for this window.
                               </p>
                             ) : (
-                              <>
-                                <BettiCurves
-                                  grid={betti.data.grid}
-                                  beta0={betti.data.beta0}
-                                  beta1={betti.data.beta1}
-                                  epsilon={scale ?? undefined}
-                                />
-                                <p className="mt-2 text-xs text-[var(--color-text-muted)]">
-                                  As stored: the number of components (β0) and loops (β1) alive at each of the{' '}
-                                  {betti.data.grid.length} filtration values.
-                                </p>
-                              </>
+                              <BettiCurves
+                                grid={betti.data.grid}
+                                beta0={betti.data.beta0}
+                                beta1={betti.data.beta1}
+                                epsilon={scale ?? undefined}
+                              />
                             )}
                           </div>
                         )}
@@ -842,8 +778,7 @@ export default function TdaAnalysis() {
                           <Loading what="the landscape" />
                         ) : landscape.data.l1 === 0 ? (
                           <p className="text-sm text-[var(--color-text-secondary)]" data-testid="landscape-empty">
-                            Flat: no loop of this window is born by ε = {(settledScale ?? 0).toFixed(3)}, so every level of
-                            its landscape is zero. Raise ε to let loops in.
+                            Flat: no loop is born by ε = {(settledScale ?? 0).toFixed(3)}.
                           </p>
                         ) : (
                           (() => {
@@ -864,10 +799,6 @@ export default function TdaAnalysis() {
                                 </p>
                                 <p className="mono mt-1 text-sm text-[var(--color-text-secondary)]" data-testid="landscape-norms">
                                   L1 {norm(landscape.data.l1)} · L2 {norm(landscape.data.l2)}
-                                </p>
-                                <p className="text-xs text-[var(--color-text-muted)]">
-                                  Computed by the risk service from the diagram cut at ε ={' '}
-                                  {(settledScale ?? SCALE_MAX).toFixed(3)}: each loop's tent closes at ε at the latest.
                                 </p>
                               </>
                             )
@@ -918,8 +849,8 @@ export default function TdaAnalysis() {
                                 )}
                                 <span className="mt-1 text-sm text-[var(--color-text-secondary)]" data-testid="flag-sentence">
                                   {ws?.flagged
-                                    ? 'This window is flagged as a regime shift at this ε'
-                                    : 'This window is not flagged as a regime shift at this ε'}
+                                    ? 'Flagged as a regime shift'
+                                    : 'Not flagged'}
                                 </span>
                                 {ws?.landscape_distance != null && (
                                   <span className="mono text-xs text-[var(--color-text-muted)]" data-testid="landscape-distance">
@@ -932,14 +863,12 @@ export default function TdaAnalysis() {
                                 className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-3"
                                 data-testid="complexity"
                               >
-                                <div className="flex flex-col">
-                                  <span className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
-                                    Topological complexity
-                                  </span>
-                                  <span className="text-xs text-[var(--color-text-muted)]">
-                                    Read inverted: in the validation study, higher complexity went with calmer markets after.
-                                  </span>
-                                </div>
+                                <span
+                                  className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]"
+                                  title="Read inverted: in the validation study, higher complexity went with calmer markets after"
+                                >
+                                  Topological complexity
+                                </span>
                                 {ws?.complexity != null ? (
                                   <div className="flex items-center gap-3">
                                     <span className="mono text-lg font-semibold text-[var(--color-text-primary)]">
@@ -960,10 +889,6 @@ export default function TdaAnalysis() {
                                   Every window at ε
                                 </h4>
                                 <ShiftChart windows={signalWindows} selected={tw.id} onSelect={setChosenWindow} />
-                                <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                                  As the risk service computed them at ε. Each triangle is a window flagged as a regime shift;
-                                  the dashed line is the window shown. Click a window to show it.
-                                </p>
                               </div>
                               {latestFlag ? (
                                 <div className="mt-4">
@@ -971,14 +896,12 @@ export default function TdaAnalysis() {
                                     shiftLabel={`Regime shift ${latestFlag.window_end}`}
                                     shiftPositionPct={positionPct(analysis, latestFlag.window_end)}
                                   />
-                                  <p className="text-xs text-[var(--color-text-muted)]">
-                                    The marker is the latest window flagged at this ε up to the one shown, placed between the
-                                    analysis start ({analysis.start}) and end ({analysis.end}).{' '}
-                                    {count(flaggedIds.size, 'window is', 'windows are')} flagged in all.
+                                  <p className="text-xs text-[var(--color-text-muted)]" data-testid="flag-count">
+                                    {count(flaggedIds.size, 'window', 'windows')} flagged at this ε
                                   </p>
                                   {latestFlag.window_id !== tw.id && (
                                     <Button variant="secondary" size="sm" onClick={() => setChosenWindow(latestFlag.window_id)}>
-                                      Show the flagged window #{windowSeq(latestFlag.window_id)}
+                                      Go to flagged window #{windowSeq(latestFlag.window_id)}
                                     </Button>
                                   )}
                                 </div>
@@ -987,9 +910,6 @@ export default function TdaAnalysis() {
                                   No regime shift flagged at this ε up to this window
                                 </p>
                               )}
-                              <p className="mt-3 text-xs text-[var(--color-text-muted)]" data-testid="published-note">
-                                The Risk Analysis and Risk Hub pages show this window's regime-shift score at this ε.
-                              </p>
                             </>
                           )}
                         </Panel>
