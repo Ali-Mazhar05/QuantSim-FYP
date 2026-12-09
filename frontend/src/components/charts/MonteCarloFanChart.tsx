@@ -19,6 +19,7 @@ export default function MonteCarloFanChart({
   revealPct = 100,
   height = 300,
   bands,
+  samples,
   compare,
   compareLabel = 'Stressed median',
 }: {
@@ -30,13 +31,15 @@ export default function MonteCarloFanChart({
   height?: number
   /** Real quantiles: when given, the fan is drawn from them instead of generated paths. */
   bands?: FanBands
+  /** Real simulated paths to draw as thin lines over the bands, each starting at the start price. */
+  samples?: number[][]
   /** A second median to draw over the fan (the stressed run beside the base). */
   compare?: number[]
   compareLabel?: string
 }) {
   const stepsUsed = bands ? bands.p50.length - 1 : steps
   const { paths, mean, p5, p95, p25, p75 } = useMemo(() => {
-    if (bands) return { paths: [] as number[][], mean: bands.p50, p5: bands.p5, p95: bands.p95, p25: bands.p25, p75: bands.p75 }
+    if (bands) return { paths: samples ?? [], mean: bands.p50, p5: bands.p5, p95: bands.p95, p25: bands.p25, p75: bands.p75 }
     const paths = generateMonteCarloPaths({ seed: 4242, paths: 60, steps, start, drift, vol })
     const mean: number[] = []
     const p5: number[] = []
@@ -52,11 +55,11 @@ export default function MonteCarloFanChart({
       p75.push(pathPercentiles(paths, t, 75))
     }
     return { paths, mean, p5, p95, p25, p75 }
-  }, [bands, steps, start, drift, vol])
+  }, [bands, samples, steps, start, drift, vol])
 
   const width = 720
   const revealSteps = Math.round((revealPct / 100) * stepsUsed)
-  const allVals = [...p5, ...p95, ...(compare ?? [])]
+  const allVals = [...p5, ...p95, ...(compare ?? []), ...(bands ? paths.flat() : [])]
   const minV = Math.min(...allVals) * 0.96
   const maxV = Math.max(...allVals) * 1.04
 
@@ -110,7 +113,8 @@ export default function MonteCarloFanChart({
             fill="none"
             stroke="var(--color-accent)"
             strokeWidth={0.6}
-            opacity={0.18}
+            opacity={bands ? 0.4 : 0.18}
+            data-testid="fan-sample"
           />
         ))}
 

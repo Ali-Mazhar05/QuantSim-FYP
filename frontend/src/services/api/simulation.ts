@@ -72,6 +72,37 @@ export const createCalibration = (body: CalibrationCreate, idempotencyKey?: stri
 export const listScenarios = (options: RequestOptions = {}): Promise<Scenario[]> =>
   apiGet(`${BASE}/scenarios`, options)
 
+/** How many of a run's paths the fan draws as thin lines. */
+export const SAMPLE_PATHS = 12
+const TICK_PAGE = 2000
+/** Above this many ticks a path (steps times instruments) the lines are left out. */
+export const MAX_SAMPLE_TICKS = 2 * TICK_PAGE
+
+/** The first few simulated paths of a completed run: per instrument id, the price after each step. */
+export async function getSamplePaths(id: string, nPaths: number, options: RequestOptions = {}) {
+  const found: Record<string, number[][]> = {}
+  const indexes = Array.from({ length: Math.min(SAMPLE_PATHS, nPaths) }, (_, i) => i)
+  await Promise.all(
+    indexes.map(async (path) => {
+      let after: number | null = 0
+      while (after !== null) {
+        const page: { items: { instrument_id: string; session: number; close: string }[]; next_after_seq?: number | null } =
+          await apiGet(`${BASE}/runs/{run_id}/ticks`, {
+            path: { run_id: id },
+            query: { path, after_seq: after, limit: TICK_PAGE },
+            ...options,
+          })
+        for (const tick of page.items) {
+          const paths = (found[tick.instrument_id] ??= [])
+          ;(paths[path] ??= [])[tick.session] = Number(tick.close)
+        }
+        after = page.next_after_seq ?? null
+      }
+    }),
+  )
+  return found
+}
+
 /** Where a job ends: nothing more will change, so polling stops. */
 export const isFinished = (status: RunSummary['status'] | Calibration['status']): boolean =>
   status === 'completed' || status === 'failed' || status === 'succeeded' || status === 'refused'

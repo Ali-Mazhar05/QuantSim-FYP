@@ -9,7 +9,7 @@ import EmptyState from '../../components/status/EmptyState'
 import ErrorNote from '../../components/status/ErrorNote'
 import ProgressBar from '../../components/status/ProgressBar'
 import StatusPill from '../../components/status/StatusPill'
-import { useQuantiles, useRun } from '../../hooks/useSimulation'
+import { useQuantiles, useSamplePaths, useRun } from '../../hooks/useSimulation'
 import { type Run, fanOf, isRunId } from '../../services/api/simulation'
 
 const MODEL_NAMES = { gbm: 'GBM', ou: 'Ornstein-Uhlenbeck', merton: 'Jump Diffusion' } as const
@@ -38,6 +38,8 @@ export default function RunSimulation() {
   const [picked, setPicked] = useState<string | undefined>(undefined)
   const shown = quantiles?.instruments.find((i) => i.instrument_id === picked) ?? quantiles?.instruments[0]
   const fan = quantiles ? fanOf(quantiles, shown?.instrument_id) : null
+  const samples = useSamplePaths(run)
+  const lines = fan && shown ? samples?.[shown.instrument_id]?.map((path) => [fan.start, ...path]) : undefined
   const short = (param ?? '').slice(0, 8)
 
   const pct = run ? Math.round((run.status === 'completed' ? 1 : run.progress) * 100) : 0
@@ -119,7 +121,7 @@ export default function RunSimulation() {
             }
           >
             {fan ? (
-              <MonteCarloFanChart bands={fan.bands} height={260} />
+              <MonteCarloFanChart bands={fan.bands} samples={lines} height={260} />
             ) : (
               <p className="text-sm text-[var(--color-text-muted)]" data-testid="fan-waiting">
                 {run.status === 'failed' ? 'No ensemble: the run failed.' : 'The fan chart appears when the run completes.'}
