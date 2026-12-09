@@ -377,6 +377,9 @@ describe('Configure page', () => {
   })
 })
 
+const level = { q05: '90', q25: '95', q50: '100', q75: '105', q95: '110' }
+const oneStock = { instruments: [{ instrument_id: 'one', symbol: 'AAPL', start_price: '100', steps: [level] }] }
+
 describe('Run page', () => {
   it('shows the progress of a running run and no chart yet', async () => {
     renderAt(`/simulation/run/${RUNNING_RUN}`)
@@ -408,6 +411,18 @@ describe('Run page', () => {
     await userEvent.selectOptions(await screen.findByTestId('fan-instrument'), 'MSFT')
     expect(screen.getByText(/^MSFT · /)).toBeInTheDocument()
     expect(screen.queryByText('Simulated paths')).not.toBeInTheDocument()
+  })
+
+  it('draws the real sample paths of the shown instrument as thin lines', async () => {
+    server.use(
+      http.get(`${SIMULATION}/runs/${BASE_RUN}/quantiles`, () => HttpResponse.json(oneStock)),
+      http.get(`${SIMULATION}/runs/${BASE_RUN}/ticks`, () =>
+        HttpResponse.json({ items: [{ instrument_id: 'one', session: 0, close: '101' }], next_after_seq: null }),
+      ),
+    )
+    renderAt(`/simulation/run/${BASE_RUN}`)
+    expect(await screen.findByText('Simulated paths')).toBeInTheDocument()
+    expect(screen.getAllByTestId('fan-sample')).toHaveLength(12)
   })
 
   it('shows a failed run with its reason and a way back', async () => {

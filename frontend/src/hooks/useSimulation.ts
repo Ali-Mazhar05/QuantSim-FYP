@@ -6,6 +6,8 @@ import {
   createRun,
   getCalibration,
   getQuantiles,
+  getSamplePaths,
+  MAX_SAMPLE_TICKS,
   getRunLimits,
   getRun,
   isFinished,
@@ -53,6 +55,18 @@ export function useQuantiles(id: string | undefined, enabled = true) {
     enabled: signedIn && Boolean(id) && enabled,
   })
   return { quantiles: query.data ?? null, error: query.error ? classifyError(query.error) : null }
+}
+
+/** A completed run's sample paths; null until read, and for runs too long to draw them. */
+export function useSamplePaths(run: { id: string; status: string; n_paths: number; n_steps: number; symbols: string[] } | null) {
+  const signedIn = useDemoStore((s) => s.authenticated)
+  const query = useQuery({
+    queryKey: [...simulationKeys.quantiles(run?.id ?? ''), 'samples'],
+    queryFn: ({ signal }) => getSamplePaths(run!.id, run!.n_paths, { signal }),
+    enabled: signedIn && run?.status === 'completed' && run.n_steps * run.symbols.length <= MAX_SAMPLE_TICKS,
+    staleTime: Infinity,
+  })
+  return query.data ?? null
 }
 
 export function useCalibrations() {
