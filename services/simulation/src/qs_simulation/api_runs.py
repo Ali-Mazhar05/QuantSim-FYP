@@ -244,6 +244,8 @@ class QuantilesOut(BaseModel):
 
     run_id: uuid.UUID
     n_steps: int
+    start_date: date = Field(description="The last day of the data the run was fitted to: step 0")
+    dates: list[date] = Field(description="The NYSE session each step stands for, step 1 first")
     levels: dict[str, str] = Field(description="The probability each column stands for")
     instruments: list[InstrumentQuantiles]
 

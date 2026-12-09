@@ -139,6 +139,8 @@ const step = (n: number, scale: number): Schemas['QuantileStep'] => ({
 export const quantiles = (runId: string, scale = 1): Schemas['QuantilesOut'] => ({
   run_id: runId,
   n_steps: 3,
+  start_date: '2020-12-31',
+  dates: ['2021-01-04', '2021-01-05', '2021-01-06'],
   levels: { q01: '0.01', q05: '0.05', q25: '0.25', q50: '0.50', q75: '0.75', q95: '0.95', q99: '0.99' },
   instruments: [
     {

@@ -146,7 +146,7 @@ export default function SimulationResults() {
             {fan ? (
               <MonteCarloFanChart
                 bands={fan.bands}
-                samples={lines}
+                samples={lines} dates={fan.dates}
                 height={320}
                 {...(otherFan
                   ? {

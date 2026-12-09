@@ -535,6 +535,11 @@ export interface components {
          * @description The price at each quantile of the run's paths, per step: the fan chart.
          */
         QuantilesOut: {
+            /**
+             * Dates
+             * @description The NYSE session each step stands for, step 1 first
+             */
+            dates: string[];
             /** Instruments */
             instruments: components["schemas"]["InstrumentQuantiles"][];
             /**
@@ -551,6 +556,12 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
+            /**
+             * Start Date
+             * Format: date
+             * @description The last day of the data the run was fitted to: step 0
+             */
+            start_date: string;
         };
         /**
          * QueueDepth

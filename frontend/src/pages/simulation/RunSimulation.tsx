@@ -121,7 +121,7 @@ export default function RunSimulation() {
             }
           >
             {fan ? (
-              <MonteCarloFanChart bands={fan.bands} samples={lines} height={260} />
+              <MonteCarloFanChart bands={fan.bands} samples={lines} dates={fan.dates} height={260} />
             ) : (
               <p className="text-sm text-[var(--color-text-muted)]" data-testid="fan-waiting">
                 {run.status === 'failed' ? 'No ensemble: the run failed.' : 'The fan chart appears when the run completes.'}

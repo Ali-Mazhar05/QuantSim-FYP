@@ -118,6 +118,8 @@ export function fanOf(q: Quantiles, instrumentId?: string) {
   return {
     symbol: one.symbol,
     start: Number(one.start_price),
+    // step 0 is the last day of the data, then one exchange session per step
+    dates: [q.start_date, ...q.dates],
     bands: { p5: column('q05'), p25: column('q25'), p50: column('q50'), p75: column('q75'), p95: column('q95') },
   }
 }

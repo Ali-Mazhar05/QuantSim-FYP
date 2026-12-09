@@ -294,6 +294,8 @@ class Reads:
         """The per-step quantiles of every instrument (or one) of a completed run."""
         row = await self._completed(run_id)
         members = await self._members(run_id)
+        # the same clock as the tick feed, taken over every member before any filter
+        start = max(m.window_end for m in members)
         if instrument is not None:
             members = [m for m in members if m.instrument_id == instrument]
             if not members:
@@ -323,6 +325,8 @@ class Reads:
         return {
             "run_id": run_id,
             "n_steps": row.n_steps,
+            "start_date": start,
+            "dates": [close.date() for close in step_closes(start, row.n_steps)],
             "levels": {
                 "q01": "0.01",
                 "q05": "0.05",
