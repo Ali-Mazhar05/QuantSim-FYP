@@ -14,6 +14,8 @@ export interface FanBands {
 const day = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
+const MAX_ELEMENTS = 500
+
 export default function MonteCarloFanChart({
   start = 214.32,
   drift = 0.084,
@@ -23,6 +25,7 @@ export default function MonteCarloFanChart({
   height = 300,
   bands,
   samples,
+  sampleSteps,
   dates,
   compare,
   compareLabel = 'Stressed median',
@@ -37,6 +40,8 @@ export default function MonteCarloFanChart({
   bands?: FanBands
   /** Real simulated paths to draw as thin lines over the bands, each starting at the start price. */
   samples?: number[][]
+  /** The step of each point of a sample; without it a sample has one point per step. */
+  sampleSteps?: number[]
   /** The calendar date of every step, step 0 first; without them the axis counts days. */
   dates?: string[]
   /** A second median to draw over the fan (the stressed run beside the base). */
@@ -98,25 +103,32 @@ export default function MonteCarloFanChart({
     return `${top} ${bottom} Z`
   }
 
-  // kept between renders: hovering must not rebuild a thousand paths
-  const thinLines = useMemo(
-    () =>
-      (bands ? paths : paths.slice(0, 40)).map((p, i) => (
-        <path
-          key={i}
-          d={p
-            .slice(0, revealSteps + 1)
-            .map((v, t) => `${t === 0 ? 'M' : 'L'} ${((t / stepsUsed) * width).toFixed(1)} ${(height - ((v - minV) / (maxV - minV)) * height).toFixed(1)}`)
-            .join(' ')}
-          fill="none"
-          stroke="var(--color-accent)"
-          strokeWidth={0.6}
-          opacity={bands ? (paths.length > 100 ? 0.15 : 0.4) : 0.18}
-          data-testid="fan-sample"
-        />
-      )),
-    [bands, paths, revealSteps, stepsUsed, height, minV, maxV],
-  )
+  // kept between renders: hovering must not rebuild thousands of lines. Past MAX_ELEMENTS,
+  // several lines share one element, which a browser draws far faster
+  const thinLines = useMemo(() => {
+    const shownPaths = bands ? paths : paths.slice(0, 40)
+    const line = (p: number[]) => {
+      let d = ''
+      for (let i = 0; i < p.length; i++) {
+        const t = sampleSteps?.[i] ?? i
+        if (t > revealSteps) break
+        d += `${i === 0 ? 'M' : 'L'}${((t / stepsUsed) * width).toFixed(1)} ${(height - ((p[i] - minV) / (maxV - minV)) * height).toFixed(1)}`
+      }
+      return d
+    }
+    const each = Math.max(1, Math.ceil(shownPaths.length / MAX_ELEMENTS))
+    return Array.from({ length: Math.ceil(shownPaths.length / each) }, (_, g) => (
+      <path
+        key={g}
+        d={shownPaths.slice(g * each, (g + 1) * each).map(line).join('')}
+        fill="none"
+        stroke="var(--color-accent)"
+        strokeWidth={0.6}
+        opacity={bands ? (shownPaths.length > 100 ? 0.15 : 0.4) : 0.18}
+        data-testid="fan-sample"
+      />
+    ))
+  }, [bands, paths, sampleSteps, revealSteps, stepsUsed, height, minV, maxV])
 
   const gridLines = 5
   const [hovered, setHovered] = useState<number | null>(null)

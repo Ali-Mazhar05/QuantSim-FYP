@@ -72,10 +72,7 @@ export const createCalibration = (body: CalibrationCreate, idempotencyKey?: stri
 export const listScenarios = (options: RequestOptions = {}): Promise<Scenario[]> =>
   apiGet(`${BASE}/scenarios`, options)
 
-/** The most thin lines the fan chart can be asked for. */
-export const MAX_SAMPLE_PATHS = 1000
-
-/** The first `count` simulated paths of one instrument: the price after each step. */
+/** The first `count` simulated paths of one instrument: their prices at the steps named. */
 export const getSamplePaths = (id: string, instrument: string, count: number, options: RequestOptions = {}) =>
   apiGet(`${BASE}/runs/{run_id}/paths`, { path: { run_id: id }, query: { instrument, count }, ...options })
 

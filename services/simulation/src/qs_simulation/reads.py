@@ -50,6 +50,17 @@ def price_text(value: float) -> str:
     return f"{value:.{PRICE_PLACES}f}"
 
 
+MAX_SAMPLE_VALUES = 3_000_000
+"""About what one response and one chart can hold: 10,000 paths of 252 steps fit in full."""
+
+
+def sample_steps(n_paths: int, n_steps: int) -> list[int]:
+    """The steps (from 1) returned for ``n_paths`` paths: all of them when they fit, else evenly
+    spaced ones, always ending at the last."""
+    stride = -(-n_paths * n_steps // MAX_SAMPLE_VALUES)
+    return list(range(n_steps, 0, -stride))[::-1]
+
+
 def require_path(path: int, n_paths: int) -> None:
     """A path outside the run (``path >= n_paths``) is 404, like an unknown run."""
     if path >= n_paths:
@@ -349,8 +360,9 @@ class Reads:
 
     async def sample_paths(
         self, run_id: uuid.UUID, instrument: uuid.UUID, count: int
-    ) -> list[list[float]]:
-        """The first ``count`` paths (or all, when the run has fewer) of one instrument."""
+    ) -> tuple[list[int], list[list[float]]]:
+        """The first ``count`` paths (or all, when the run has fewer) of one instrument, and the
+        steps their prices stand for."""
         row = await self._completed(run_id)
         member = next(
             (m for m in await self._members(run_id) if m.instrument_id == instrument), None
@@ -363,6 +375,7 @@ class Reads:
                 type_=NOT_FOUND_TYPE,
             )
         wanted = min(count, row.n_paths)
+        steps = sample_steps(wanted, row.n_steps)
         if row.storage_mode == "full":
             stored = await self._session.execute(
                 select(path_value.c.path_index, path_value.c.price)
@@ -370,20 +383,22 @@ class Reads:
                     path_value.c.run_id == run_id,
                     path_value.c.instrument_id == instrument,
                     path_value.c.path_index < wanted,
+                    path_value.c.step.in_(steps),
                 )
                 .order_by(path_value.c.path_index, path_value.c.step)
             )
             paths: list[list[float]] = [[] for _ in range(wanted)]
             for index, price in stored.all():
                 paths[index].append(float(price))
-            return paths
+            return steps, paths
         _, request = await load_request(self._session, run_id)
         paths = []
         for shard in range((wanted + SHARD_SIZE - 1) // SHARD_SIZE):
             values = await asyncio.to_thread(generate_shard, request, shard)
-            for local in values[: wanted - len(paths), :, member.position]:
+            columns = [s - 1 for s in steps]
+            for local in values[: wanted - len(paths), :, member.position][:, columns]:
                 paths.append([float(price_text(float(v))) for v in local])
-        return paths
+        return steps, paths
 
     # ---- the tick feed ----
 

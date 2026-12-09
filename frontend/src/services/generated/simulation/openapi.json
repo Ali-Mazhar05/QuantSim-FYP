@@ -1339,7 +1339,7 @@
             "type": "string"
           },
           "paths": {
-            "description": "Paths 0 upwards: the price after each step",
+            "description": "Paths 0 upwards: the price at each of `steps`",
             "items": {
               "items": {
                 "type": "number"
@@ -1353,11 +1353,20 @@
             "format": "uuid",
             "title": "Run Id",
             "type": "string"
+          },
+          "steps": {
+            "description": "The step of each price; a very large request skips steps, never paths",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Steps",
+            "type": "array"
           }
         },
         "required": [
           "run_id",
           "instrument_id",
+          "steps",
           "paths"
         ],
         "title": "SamplePathsOut",
@@ -2636,7 +2645,7 @@
             "required": true,
             "schema": {
               "description": "How many paths, from path 0",
-              "maximum": 1000,
+              "maximum": 100000,
               "minimum": 1,
               "title": "Count",
               "type": "integer"

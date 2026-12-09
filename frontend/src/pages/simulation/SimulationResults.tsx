@@ -150,7 +150,7 @@ export default function SimulationResults() {
               {sample.error && <p role="alert" className="text-xs text-[var(--color-risk-severe)]">{sample.error.message}</p>}
               <MonteCarloFanChart
                 bands={fan.bands}
-                samples={sample.lines} dates={fan.dates}
+                samples={sample.lines} sampleSteps={sample.steps} dates={fan.dates}
                 height={320}
                 {...(otherFan
                   ? {

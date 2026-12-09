@@ -250,15 +250,15 @@ class QuantilesOut(BaseModel):
     instruments: list[InstrumentQuantiles]
 
 
-MAX_SAMPLE_PATHS = 1000
-
-
 class SamplePathsOut(BaseModel):
     """Whole simulated paths of one instrument, for drawing over the fan chart."""
 
     run_id: uuid.UUID
     instrument_id: uuid.UUID
-    paths: list[list[float]] = Field(description="Paths 0 upwards: the price after each step")
+    steps: list[int] = Field(
+        description="The step of each price; a very large request skips steps, never paths"
+    )
+    paths: list[list[float]] = Field(description="Paths 0 upwards: the price at each of `steps`")
 
 
 NOT_AUTHENTICATED: dict[str, Any] = {
@@ -424,12 +424,10 @@ def build_run_routers(
         _: Reader,
         session: Session,
         instrument: Annotated[uuid.UUID, Query(description="The instrument to read")],
-        count: Annotated[
-            int, Query(ge=1, le=MAX_SAMPLE_PATHS, description="How many paths, from path 0")
-        ],
+        count: Annotated[int, Query(ge=1, le=MAX_PATHS, description="How many paths, from path 0")],
     ) -> SamplePathsOut:
-        paths = await Reads(session).sample_paths(run_id, instrument, count)
-        return SamplePathsOut(run_id=run_id, instrument_id=instrument, paths=paths)
+        steps, paths = await Reads(session).sample_paths(run_id, instrument, count)
+        return SamplePathsOut(run_id=run_id, instrument_id=instrument, steps=steps, paths=paths)
 
     @router.get(
         "/{run_id}/quantiles",

@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import text
 
 from qs_simulation.domain.calendar import step_closes
+from qs_simulation.reads import sample_steps
 from qs_template.auth import Role
 from tests.auth_support import bearer, make_token
 from tests.contract_support import CONTRACTS, tick_problems
@@ -181,6 +182,12 @@ async def test_quantiles_are_the_stored_fan_per_step_and_instrument(run_world: R
     assert missing.status_code == 404
 
 
+def test_a_very_large_sample_skips_steps_and_keeps_the_last() -> None:
+    assert sample_steps(10_000, 252) == list(range(1, 253))
+    thinned = sample_steps(100_000, 2520)
+    assert thinned[-1] == 2520 and len(thinned) * 100_000 <= 3_000_000
+
+
 async def test_sample_paths_are_the_same_stored_or_regenerated(run_world: RunWorld) -> None:
     basket = await run_world.basket(2)
     done = await complete(run_world, run_body(basket, n_paths=300, n_steps=5))
@@ -198,7 +205,7 @@ async def test_sample_paths_are_the_same_stored_or_regenerated(run_world: RunWor
         len((await get(run_world, url, instrument=instrument, count=1000)).json()["paths"]) == 300
     )
     assert (await get(run_world, url, instrument=str(uuid.uuid4()), count=1)).status_code == 404
-    assert (await get(run_world, url, instrument=instrument, count=1001)).status_code == 422
+    assert (await get(run_world, url, instrument=instrument, count=100_001)).status_code == 422
 
 
 async def test_quantiles_and_ticks_of_a_run_that_is_not_complete_or_unknown(
