@@ -1,3 +1,4 @@
+import PathCount from './PathCount'
 import { ArrowRight, Zap } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -67,8 +68,8 @@ export default function SimulationResults() {
   const shown = quantiles?.instruments.find((i) => i.instrument_id === picked) ?? quantiles?.instruments[0]
   const fan = quantiles ? fanOf(quantiles, shown?.instrument_id) : null
   const otherFan = otherQuantiles ? fanOf(otherQuantiles, shown?.instrument_id) : null
-  const samples = useSamplePaths(run)
-  const lines = fan && shown ? samples?.[shown.instrument_id]?.map((path) => [fan.start, ...path]) : undefined
+  const [count, setCount] = useState(0)
+  const sample = useSamplePaths(run?.status === 'completed' ? id : undefined, shown?.instrument_id, count, fan?.start)
   const short = (param ?? '').slice(0, 8)
 
   async function apply(code: string) {
@@ -143,10 +144,13 @@ export default function SimulationResults() {
               ) : undefined
             }
           >
-            {fan ? (
+            {fan ? (
+              <>
+              <PathCount value={count} max={run.n_paths} loading={sample.loading} onChange={setCount} />
+              {sample.error && <p role="alert" className="text-xs text-[var(--color-risk-severe)]">{sample.error.message}</p>}
               <MonteCarloFanChart
                 bands={fan.bands}
-                samples={lines} dates={fan.dates}
+                samples={sample.lines} dates={fan.dates}
                 height={320}
                 {...(otherFan
                   ? {
@@ -155,6 +159,7 @@ export default function SimulationResults() {
                     }
                   : {})}
               />
+              </>
             ) : (
               <p className="text-sm text-[var(--color-text-muted)]">Loading the fan chart…</p>
             )}
