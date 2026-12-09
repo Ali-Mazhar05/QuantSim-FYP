@@ -65,9 +65,17 @@ export default function MonteCarloFanChart({
 
   const width = 720
   const revealSteps = Math.round((revealPct / 100) * stepsUsed)
-  const allVals = [...p5, ...p95, ...(compare ?? []), ...(bands ? paths.flat() : [])]
-  const minV = Math.min(...allVals) * 0.96
-  const maxV = Math.max(...allVals) * 1.04
+  // a loop, not Math.min(...values): a thousand paths are too many arguments for one call
+  let low = Infinity
+  let high = -Infinity
+  for (const series of [p5, p95, compare ?? [], ...(bands ? paths : [])]) {
+    for (const value of series) {
+      if (value < low) low = value
+      if (value > high) high = value
+    }
+  }
+  const minV = low * 0.96
+  const maxV = high * 1.04
 
   const x = (t: number) => (t / stepsUsed) * width
   const y = (v: number) => height - ((v - minV) / (maxV - minV)) * height
@@ -89,6 +97,26 @@ export default function MonteCarloFanChart({
       .join(' ')
     return `${top} ${bottom} Z`
   }
+
+  // kept between renders: hovering must not rebuild a thousand paths
+  const thinLines = useMemo(
+    () =>
+      (bands ? paths : paths.slice(0, 40)).map((p, i) => (
+        <path
+          key={i}
+          d={p
+            .slice(0, revealSteps + 1)
+            .map((v, t) => `${t === 0 ? 'M' : 'L'} ${((t / stepsUsed) * width).toFixed(1)} ${(height - ((v - minV) / (maxV - minV)) * height).toFixed(1)}`)
+            .join(' ')}
+          fill="none"
+          stroke="var(--color-accent)"
+          strokeWidth={0.6}
+          opacity={bands ? (paths.length > 100 ? 0.15 : 0.4) : 0.18}
+          data-testid="fan-sample"
+        />
+      )),
+    [bands, paths, revealSteps, stepsUsed, height, minV, maxV],
+  )
 
   const gridLines = 5
   const [hovered, setHovered] = useState<number | null>(null)
@@ -126,17 +154,7 @@ export default function MonteCarloFanChart({
         <path d={band(p95, p5, revealSteps)} fill="var(--color-accent)" opacity={0.08} />
         <path d={band(p75, p25, revealSteps)} fill="var(--color-accent)" opacity={0.16} />
 
-        {paths.slice(0, 40).map((p, i) => (
-          <path
-            key={i}
-            d={toPath(p, revealSteps)}
-            fill="none"
-            stroke="var(--color-accent)"
-            strokeWidth={0.6}
-            opacity={bands ? 0.4 : 0.18}
-            data-testid="fan-sample"
-          />
-        ))}
+        {thinLines}
 
         <path d={toPath(p5, revealSteps)} fill="none" stroke="var(--color-risk-elevated)" strokeWidth={1} strokeDasharray="3 3" opacity={0.7} />
         <path d={toPath(p95, revealSteps)} fill="none" stroke="var(--color-risk-elevated)" strokeWidth={1} strokeDasharray="3 3" opacity={0.7} />

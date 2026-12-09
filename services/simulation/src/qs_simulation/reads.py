@@ -347,6 +347,44 @@ class Reads:
             ],
         }
 
+    async def sample_paths(
+        self, run_id: uuid.UUID, instrument: uuid.UUID, count: int
+    ) -> list[list[float]]:
+        """The first ``count`` paths (or all, when the run has fewer) of one instrument."""
+        row = await self._completed(run_id)
+        member = next(
+            (m for m in await self._members(run_id) if m.instrument_id == instrument), None
+        )
+        if member is None:
+            raise ServiceError(
+                404,
+                "Instrument not in this run",
+                "The run does not include this instrument.",
+                type_=NOT_FOUND_TYPE,
+            )
+        wanted = min(count, row.n_paths)
+        if row.storage_mode == "full":
+            stored = await self._session.execute(
+                select(path_value.c.path_index, path_value.c.price)
+                .where(
+                    path_value.c.run_id == run_id,
+                    path_value.c.instrument_id == instrument,
+                    path_value.c.path_index < wanted,
+                )
+                .order_by(path_value.c.path_index, path_value.c.step)
+            )
+            paths: list[list[float]] = [[] for _ in range(wanted)]
+            for index, price in stored.all():
+                paths[index].append(float(price))
+            return paths
+        _, request = await load_request(self._session, run_id)
+        paths = []
+        for shard in range((wanted + SHARD_SIZE - 1) // SHARD_SIZE):
+            values = await asyncio.to_thread(generate_shard, request, shard)
+            for local in values[: wanted - len(paths), :, member.position]:
+                paths.append([float(price_text(float(v))) for v in local])
+        return paths
+
     # ---- the tick feed ----
 
     async def fingerprint(self, row: Any, members: list[Any]) -> str:

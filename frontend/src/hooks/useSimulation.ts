@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDemoStore } from '../demo/demoState'
 import {
@@ -7,7 +8,6 @@ import {
   getCalibration,
   getQuantiles,
   getSamplePaths,
-  MAX_SAMPLE_TICKS,
   getRunLimits,
   getRun,
   isFinished,
@@ -57,16 +57,21 @@ export function useQuantiles(id: string | undefined, enabled = true) {
   return { quantiles: query.data ?? null, error: query.error ? classifyError(query.error) : null }
 }
 
-/** A completed run's sample paths; null until read, and for runs too long to draw them. */
-export function useSamplePaths(run: { id: string; status: string; n_paths: number; n_steps: number; symbols: string[] } | null) {
+/** The thin lines of one instrument's fan, each starting at the start price; none until asked for. */
+export function useSamplePaths(runId: string | undefined, instrumentId: string | undefined, count: number, start: number | undefined) {
   const signedIn = useDemoStore((s) => s.authenticated)
   const query = useQuery({
-    queryKey: [...simulationKeys.quantiles(run?.id ?? ''), 'samples'],
-    queryFn: ({ signal }) => getSamplePaths(run!.id, run!.n_paths, { signal }),
-    enabled: signedIn && run?.status === 'completed' && run.n_steps * run.symbols.length <= MAX_SAMPLE_TICKS,
+    queryKey: [...simulationKeys.quantiles(runId ?? ''), 'paths', instrumentId, count],
+    queryFn: ({ signal }) => getSamplePaths(runId!, instrumentId!, count, { signal }),
+    enabled: signedIn && Boolean(runId) && Boolean(instrumentId) && count > 0,
     staleTime: Infinity,
   })
-  return query.data ?? null
+  const paths = count > 0 ? query.data?.paths : undefined
+  const lines = useMemo(
+    () => (paths && start !== undefined ? paths.map((path) => [start, ...path]) : undefined),
+    [paths, start],
+  )
+  return { lines, loading: query.isFetching, error: query.error ? classifyError(query.error) : null }
 }
 
 export function useCalibrations() {

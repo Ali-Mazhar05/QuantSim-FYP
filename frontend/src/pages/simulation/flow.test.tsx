@@ -413,16 +413,22 @@ describe('Run page', () => {
     expect(screen.queryByText('Simulated paths')).not.toBeInTheDocument()
   })
 
-  it('draws the real sample paths of the shown instrument as thin lines', async () => {
+  it('draws no paths until asked, then as many as chosen', async () => {
     server.use(
       http.get(`${SIMULATION}/runs/${BASE_RUN}/quantiles`, () => HttpResponse.json(oneStock)),
-      http.get(`${SIMULATION}/runs/${BASE_RUN}/ticks`, () =>
-        HttpResponse.json({ items: [{ instrument_id: 'one', session: 0, close: '101' }], next_after_seq: null }),
-      ),
+      http.get(`${SIMULATION}/runs/${BASE_RUN}/paths`, ({ request }) => {
+        const count = Number(new URL(request.url).searchParams.get('count'))
+        return HttpResponse.json({ run_id: BASE_RUN, instrument_id: 'one', paths: Array.from({ length: count }, () => [101]) })
+      }),
     )
     renderAt(`/simulation/run/${BASE_RUN}`)
+    const box = await screen.findByTestId('path-count')
+    expect(box).toHaveValue(0)
+    expect(screen.queryByTestId('fan-sample')).not.toBeInTheDocument()
+    await userEvent.clear(box)
+    await userEvent.type(box, '50{Enter}')
     expect(await screen.findByText('Simulated paths')).toBeInTheDocument()
-    expect(screen.getAllByTestId('fan-sample')).toHaveLength(12)
+    expect(screen.getAllByTestId('fan-sample')).toHaveLength(50)
     expect(screen.getByTestId('fan-readout')).toHaveTextContent('Day 1 · 4 Jan 2021')
   })
 

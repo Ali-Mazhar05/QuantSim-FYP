@@ -41,6 +41,7 @@ MATRIX: dict[tuple[str, str], str | frozenset[Role | str]] = {
     ("GET", "/runs"): READERS,
     ("POST", "/runs/{run_id}/scenarios"): QUANTS,
     ("GET", "/runs/{run_id}"): READERS,
+    ("GET", "/runs/{run_id}/paths"): READERS,
     ("GET", "/runs/{run_id}/quantiles"): READERS,
     ("GET", "/runs/{run_id}/ticks"): READERS,
 }
@@ -139,7 +140,9 @@ async def test_every_route_allows_exactly_the_declared_roles(run_world: RunWorld
     n = 0
     for (method, path), rule in MATRIX.items():
         url = API + path.replace("{run_id}", done["id"]).replace("{calibration_id}", calibration_id)
-        params = {"path": 0} if path.endswith("/ticks") else None
+        params: dict[str, Any] | None = {"path": 0} if path.endswith("/ticks") else None
+        if path.endswith("/paths"):
+            params = {"instrument": instrument_id, "count": 1}
         for who, headers in callers:
             n += 1
             response = await run_world.client.request(

@@ -1,3 +1,4 @@
+import PathCount from './PathCount'
 import { ArrowRight, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -38,8 +39,8 @@ export default function RunSimulation() {
   const [picked, setPicked] = useState<string | undefined>(undefined)
   const shown = quantiles?.instruments.find((i) => i.instrument_id === picked) ?? quantiles?.instruments[0]
   const fan = quantiles ? fanOf(quantiles, shown?.instrument_id) : null
-  const samples = useSamplePaths(run)
-  const lines = fan && shown ? samples?.[shown.instrument_id]?.map((path) => [fan.start, ...path]) : undefined
+  const [count, setCount] = useState(0)
+  const sample = useSamplePaths(run?.status === 'completed' ? id : undefined, shown?.instrument_id, count, fan?.start)
   const short = (param ?? '').slice(0, 8)
 
   const pct = run ? Math.round((run.status === 'completed' ? 1 : run.progress) * 100) : 0
@@ -120,8 +121,12 @@ export default function RunSimulation() {
               ) : undefined
             }
           >
-            {fan ? (
-              <MonteCarloFanChart bands={fan.bands} samples={lines} dates={fan.dates} height={260} />
+            {fan ? (
+              <>
+              <PathCount value={count} max={run.n_paths} loading={sample.loading} onChange={setCount} />
+              {sample.error && <p role="alert" className="text-xs text-[var(--color-risk-severe)]">{sample.error.message}</p>}
+              <MonteCarloFanChart bands={fan.bands} samples={sample.lines} dates={fan.dates} height={260} />
+              </>
             ) : (
               <p className="text-sm text-[var(--color-text-muted)]" data-testid="fan-waiting">
                 {run.status === 'failed' ? 'No ensemble: the run failed.' : 'The fan chart appears when the run completes.'}
