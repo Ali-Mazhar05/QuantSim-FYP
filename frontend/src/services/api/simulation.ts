@@ -72,6 +72,10 @@ export const createCalibration = (body: CalibrationCreate, idempotencyKey?: stri
 export const listScenarios = (options: RequestOptions = {}): Promise<Scenario[]> =>
   apiGet(`${BASE}/scenarios`, options)
 
+/** The first `count` simulated paths of one instrument: their prices at the steps named. */
+export const getSamplePaths = (id: string, instrument: string, count: number, options: RequestOptions = {}) =>
+  apiGet(`${BASE}/runs/{run_id}/paths`, { path: { run_id: id }, query: { instrument, count }, ...options })
+
 /** Where a job ends: nothing more will change, so polling stops. */
 export const isFinished = (status: RunSummary['status'] | Calibration['status']): boolean =>
   status === 'completed' || status === 'failed' || status === 'succeeded' || status === 'refused'
@@ -87,6 +91,8 @@ export function fanOf(q: Quantiles, instrumentId?: string) {
   return {
     symbol: one.symbol,
     start: Number(one.start_price),
+    // step 0 is the last day of the data, then one exchange session per step
+    dates: [q.start_date, ...q.dates],
     bands: { p5: column('q05'), p25: column('q25'), p50: column('q50'), p75: column('q75'), p95: column('q95') },
   }
 }

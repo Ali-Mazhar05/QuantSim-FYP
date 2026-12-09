@@ -50,6 +50,17 @@ def price_text(value: float) -> str:
     return f"{value:.{PRICE_PLACES}f}"
 
 
+MAX_SAMPLE_VALUES = 3_000_000
+"""About what one response and one chart can hold: 10,000 paths of 252 steps fit in full."""
+
+
+def sample_steps(n_paths: int, n_steps: int) -> list[int]:
+    """The steps (from 1) returned for ``n_paths`` paths: all of them when they fit, else evenly
+    spaced ones, always ending at the last."""
+    stride = -(-n_paths * n_steps // MAX_SAMPLE_VALUES)
+    return list(range(n_steps, 0, -stride))[::-1]
+
+
 def require_path(path: int, n_paths: int) -> None:
     """A path outside the run (``path >= n_paths``) is 404, like an unknown run."""
     if path >= n_paths:
@@ -294,6 +305,8 @@ class Reads:
         """The per-step quantiles of every instrument (or one) of a completed run."""
         row = await self._completed(run_id)
         members = await self._members(run_id)
+        # the same clock as the tick feed, taken over every member before any filter
+        start = max(m.window_end for m in members)
         if instrument is not None:
             members = [m for m in members if m.instrument_id == instrument]
             if not members:
@@ -323,6 +336,8 @@ class Reads:
         return {
             "run_id": run_id,
             "n_steps": row.n_steps,
+            "start_date": start,
+            "dates": [close.date() for close in step_closes(start, row.n_steps)],
             "levels": {
                 "q01": "0.01",
                 "q05": "0.05",
@@ -342,6 +357,48 @@ class Reads:
                 for m in members
             ],
         }
+
+    async def sample_paths(
+        self, run_id: uuid.UUID, instrument: uuid.UUID, count: int
+    ) -> tuple[list[int], list[list[float]]]:
+        """The first ``count`` paths (or all, when the run has fewer) of one instrument, and the
+        steps their prices stand for."""
+        row = await self._completed(run_id)
+        member = next(
+            (m for m in await self._members(run_id) if m.instrument_id == instrument), None
+        )
+        if member is None:
+            raise ServiceError(
+                404,
+                "Instrument not in this run",
+                "The run does not include this instrument.",
+                type_=NOT_FOUND_TYPE,
+            )
+        wanted = min(count, row.n_paths)
+        steps = sample_steps(wanted, row.n_steps)
+        if row.storage_mode == "full":
+            stored = await self._session.execute(
+                select(path_value.c.path_index, path_value.c.price)
+                .where(
+                    path_value.c.run_id == run_id,
+                    path_value.c.instrument_id == instrument,
+                    path_value.c.path_index < wanted,
+                    path_value.c.step.in_(steps),
+                )
+                .order_by(path_value.c.path_index, path_value.c.step)
+            )
+            paths: list[list[float]] = [[] for _ in range(wanted)]
+            for index, price in stored.all():
+                paths[index].append(float(price))
+            return steps, paths
+        _, request = await load_request(self._session, run_id)
+        paths = []
+        for shard in range((wanted + SHARD_SIZE - 1) // SHARD_SIZE):
+            values = await asyncio.to_thread(generate_shard, request, shard)
+            columns = [s - 1 for s in steps]
+            for local in values[: wanted - len(paths), :, member.position][:, columns]:
+                paths.append([float(price_text(float(v))) for v in local])
+        return steps, paths
 
     # ---- the tick feed ----
 

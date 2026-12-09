@@ -636,6 +636,15 @@
       "QuantilesOut": {
         "description": "The price at each quantile of the run's paths, per step: the fan chart.",
         "properties": {
+          "dates": {
+            "description": "The NYSE session each step stands for, step 1 first",
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
           "instruments": {
             "items": {
               "$ref": "#/components/schemas/InstrumentQuantiles"
@@ -659,11 +668,19 @@
             "format": "uuid",
             "title": "Run Id",
             "type": "string"
+          },
+          "start_date": {
+            "description": "The last day of the data the run was fitted to: step 0",
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
           }
         },
         "required": [
           "run_id",
           "n_steps",
+          "start_date",
+          "dates",
           "levels",
           "instruments"
         ],
@@ -1311,6 +1328,48 @@
           "created_at"
         ],
         "title": "RunSummary",
+        "type": "object"
+      },
+      "SamplePathsOut": {
+        "description": "Whole simulated paths of one instrument, for drawing over the fan chart.",
+        "properties": {
+          "instrument_id": {
+            "format": "uuid",
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Paths 0 upwards: the price at each of `steps`",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "steps": {
+            "description": "The step of each price; a very large request skips steps, never paths",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "instrument_id",
+          "steps",
+          "paths"
+        ],
+        "title": "SamplePathsOut",
         "type": "object"
       },
       "ScenarioCreate": {
@@ -2548,6 +2607,120 @@
           }
         },
         "summary": "Get Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/simulation/runs/{run_id}/paths": {
+      "get": {
+        "operationId": "read_sample_paths_api_simulation_runs__run_id__paths_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The instrument to read",
+            "in": "query",
+            "name": "instrument",
+            "required": true,
+            "schema": {
+              "description": "The instrument to read",
+              "format": "uuid",
+              "title": "Instrument",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many paths, from path 0",
+            "in": "query",
+            "name": "count",
+            "required": true,
+            "schema": {
+              "description": "How many paths, from path 0",
+              "maximum": 100000,
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamplePathsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No token, or a bad or expired one"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Read Sample Paths",
         "tags": [
           "runs"
         ]

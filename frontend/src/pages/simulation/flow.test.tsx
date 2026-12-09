@@ -377,6 +377,9 @@ describe('Configure page', () => {
   })
 })
 
+const level = { q05: '90', q25: '95', q50: '100', q75: '105', q95: '110' }
+const oneStock = { start_date: '2020-12-31', dates: ['2021-01-04'], instruments: [{ instrument_id: 'one', symbol: 'AAPL', start_price: '100', steps: [level] }] }
+
 describe('Run page', () => {
   it('shows the progress of a running run and no chart yet', async () => {
     renderAt(`/simulation/run/${RUNNING_RUN}`)
@@ -408,6 +411,25 @@ describe('Run page', () => {
     await userEvent.selectOptions(await screen.findByTestId('fan-instrument'), 'MSFT')
     expect(screen.getByText(/^MSFT · /)).toBeInTheDocument()
     expect(screen.queryByText('Simulated paths')).not.toBeInTheDocument()
+  })
+
+  it('draws no paths until asked, then as many as chosen', async () => {
+    server.use(
+      http.get(`${SIMULATION}/runs/${BASE_RUN}/quantiles`, () => HttpResponse.json(oneStock)),
+      http.get(`${SIMULATION}/runs/${BASE_RUN}/paths`, ({ request }) => {
+        const count = Number(new URL(request.url).searchParams.get('count'))
+        return HttpResponse.json({ run_id: BASE_RUN, instrument_id: 'one', steps: [1], paths: Array.from({ length: count }, () => [101]) })
+      }),
+    )
+    renderAt(`/simulation/run/${BASE_RUN}`)
+    const box = await screen.findByTestId('path-count')
+    expect(box).toHaveValue(0)
+    expect(screen.queryByTestId('fan-sample')).not.toBeInTheDocument()
+    await userEvent.clear(box)
+    await userEvent.type(box, '50{Enter}')
+    expect(await screen.findByText('Simulated paths')).toBeInTheDocument()
+    expect(screen.getAllByTestId('fan-sample')).toHaveLength(50)
+    expect(screen.getByTestId('fan-readout')).toHaveTextContent('Day 1 · 4 Jan 2021')
   })
 
   it('shows a failed run with its reason and a way back', async () => {

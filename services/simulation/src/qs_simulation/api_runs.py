@@ -244,8 +244,21 @@ class QuantilesOut(BaseModel):
 
     run_id: uuid.UUID
     n_steps: int
+    start_date: date = Field(description="The last day of the data the run was fitted to: step 0")
+    dates: list[date] = Field(description="The NYSE session each step stands for, step 1 first")
     levels: dict[str, str] = Field(description="The probability each column stands for")
     instruments: list[InstrumentQuantiles]
+
+
+class SamplePathsOut(BaseModel):
+    """Whole simulated paths of one instrument, for drawing over the fan chart."""
+
+    run_id: uuid.UUID
+    instrument_id: uuid.UUID
+    steps: list[int] = Field(
+        description="The step of each price; a very large request skips steps, never paths"
+    )
+    paths: list[list[float]] = Field(description="Paths 0 upwards: the price at each of `steps`")
 
 
 NOT_AUTHENTICATED: dict[str, Any] = {
@@ -400,6 +413,21 @@ def build_run_routers(
             status=run_status, instrument=instrument, limit=limit, cursor=cursor
         )
         return RunPage(items=[RunSummary.model_validate(i) for i in items], next_cursor=next_cursor)
+
+    @router.get(
+        "/{run_id}/paths",
+        response_model=SamplePathsOut,
+        responses={401: NOT_AUTHENTICATED, 404: {}, 409: {}, 422: {}},
+    )
+    async def read_sample_paths(
+        run_id: uuid.UUID,
+        _: Reader,
+        session: Session,
+        instrument: Annotated[uuid.UUID, Query(description="The instrument to read")],
+        count: Annotated[int, Query(ge=1, le=MAX_PATHS, description="How many paths, from path 0")],
+    ) -> SamplePathsOut:
+        steps, paths = await Reads(session).sample_paths(run_id, instrument, count)
+        return SamplePathsOut(run_id=run_id, instrument_id=instrument, steps=steps, paths=paths)
 
     @router.get(
         "/{run_id}/quantiles",

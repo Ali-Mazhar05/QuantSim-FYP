@@ -1,3 +1,4 @@
+import PathCount from './PathCount'
 import { ArrowRight, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -9,7 +10,7 @@ import EmptyState from '../../components/status/EmptyState'
 import ErrorNote from '../../components/status/ErrorNote'
 import ProgressBar from '../../components/status/ProgressBar'
 import StatusPill from '../../components/status/StatusPill'
-import { useQuantiles, useRun } from '../../hooks/useSimulation'
+import { useQuantiles, useSamplePaths, useRun } from '../../hooks/useSimulation'
 import { type Run, fanOf, isRunId } from '../../services/api/simulation'
 
 const MODEL_NAMES = { gbm: 'GBM', ou: 'Ornstein-Uhlenbeck', merton: 'Jump Diffusion' } as const
@@ -38,6 +39,8 @@ export default function RunSimulation() {
   const [picked, setPicked] = useState<string | undefined>(undefined)
   const shown = quantiles?.instruments.find((i) => i.instrument_id === picked) ?? quantiles?.instruments[0]
   const fan = quantiles ? fanOf(quantiles, shown?.instrument_id) : null
+  const [count, setCount] = useState(0)
+  const sample = useSamplePaths(run?.status === 'completed' ? id : undefined, shown?.instrument_id, count, fan?.start)
   const short = (param ?? '').slice(0, 8)
 
   const pct = run ? Math.round((run.status === 'completed' ? 1 : run.progress) * 100) : 0
@@ -118,8 +121,12 @@ export default function RunSimulation() {
               ) : undefined
             }
           >
-            {fan ? (
-              <MonteCarloFanChart bands={fan.bands} height={260} />
+            {fan ? (
+              <>
+              <PathCount value={count} max={run.n_paths} loading={sample.loading} onChange={setCount} />
+              {sample.error && <p role="alert" className="text-xs text-[var(--color-risk-severe)]">{sample.error.message}</p>}
+              <MonteCarloFanChart bands={fan.bands} samples={sample.lines} sampleSteps={sample.steps} dates={fan.dates} height={260} />
+              </>
             ) : (
               <p className="text-sm text-[var(--color-text-muted)]" data-testid="fan-waiting">
                 {run.status === 'failed' ? 'No ensemble: the run failed.' : 'The fan chart appears when the run completes.'}

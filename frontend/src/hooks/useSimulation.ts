@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDemoStore } from '../demo/demoState'
 import {
@@ -6,6 +7,7 @@ import {
   createRun,
   getCalibration,
   getQuantiles,
+  getSamplePaths,
   getRunLimits,
   getRun,
   isFinished,
@@ -53,6 +55,26 @@ export function useQuantiles(id: string | undefined, enabled = true) {
     enabled: signedIn && Boolean(id) && enabled,
   })
   return { quantiles: query.data ?? null, error: query.error ? classifyError(query.error) : null }
+}
+
+/** The thin lines of one instrument's fan, each starting at the start price; none until asked for. */
+export function useSamplePaths(runId: string | undefined, instrumentId: string | undefined, count: number, start: number | undefined) {
+  const signedIn = useDemoStore((s) => s.authenticated)
+  const query = useQuery({
+    queryKey: [...simulationKeys.quantiles(runId ?? ''), 'paths', instrumentId, count],
+    queryFn: ({ signal }) => getSamplePaths(runId!, instrumentId!, count, { signal }),
+    enabled: signedIn && Boolean(runId) && Boolean(instrumentId) && count > 0,
+    staleTime: Infinity,
+  })
+  const data = count > 0 ? query.data : undefined
+  const paths = data?.paths
+  // the step of every point of a line, the start included
+  const steps = useMemo(() => (data ? [0, ...data.steps] : undefined), [data])
+  const lines = useMemo(
+    () => (paths && start !== undefined ? paths.map((path) => [start, ...path]) : undefined),
+    [paths, start],
+  )
+  return { lines, steps, loading: query.isFetching, error: query.error ? classifyError(query.error) : null }
 }
 
 export function useCalibrations() {

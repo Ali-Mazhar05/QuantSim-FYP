@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import text
 
 from qs_simulation.domain.calendar import step_closes
+from qs_simulation.reads import sample_steps
 from qs_template.auth import Role
 from tests.auth_support import bearer, make_token
 from tests.contract_support import CONTRACTS, tick_problems
@@ -154,6 +155,8 @@ async def test_quantiles_are_the_stored_fan_per_step_and_instrument(run_world: R
     done = await complete(run_world, run_body(basket, n_paths=300, n_steps=15))
     body = (await get(run_world, f"{RUNS}/{done['id']}/quantiles")).json()
     assert body["run_id"] == done["id"] and body["n_steps"] == 15
+    after = date.fromisoformat(body["start_date"])
+    assert body["dates"] == [c.date().isoformat() for c in step_closes(after, 15)]
     assert [i["symbol"] for i in body["instruments"]] == done["symbols"]
     stored = await run_world.sql(
         "SELECT instrument_id, step, q01, q50, q99 FROM path_quantile WHERE run_id = :r",
@@ -177,6 +180,32 @@ async def test_quantiles_are_the_stored_fan_per_step_and_instrument(run_world: R
     assert [i["instrument_id"] for i in one["instruments"]] == [str(basket[1][0])]
     missing = await get(run_world, f"{RUNS}/{done['id']}/quantiles", instrument=str(uuid.uuid4()))
     assert missing.status_code == 404
+
+
+def test_a_very_large_sample_skips_steps_and_keeps_the_last() -> None:
+    assert sample_steps(10_000, 252) == list(range(1, 253))
+    thinned = sample_steps(100_000, 2520)
+    assert thinned[-1] == 2520 and len(thinned) * 100_000 <= 3_000_000
+
+
+async def test_sample_paths_are_the_same_stored_or_regenerated(run_world: RunWorld) -> None:
+    basket = await run_world.basket(2)
+    done = await complete(run_world, run_body(basket, n_paths=300, n_steps=5))
+    url, instrument = f"{RUNS}/{done['id']}/paths", str(basket[1][0])
+    stored = (await get(run_world, url, instrument=instrument, count=260)).json()["paths"]
+    assert len(stored) == 260 and all(len(p) == 5 for p in stored)
+    await write(
+        run_world,
+        "UPDATE run SET storage_mode = 'quantiles' WHERE id = :r",
+        r=uuid.UUID(done["id"]),
+    )
+    again = (await get(run_world, url, instrument=instrument, count=260)).json()["paths"]
+    assert again == stored
+    assert (
+        len((await get(run_world, url, instrument=instrument, count=1000)).json()["paths"]) == 300
+    )
+    assert (await get(run_world, url, instrument=str(uuid.uuid4()), count=1)).status_code == 404
+    assert (await get(run_world, url, instrument=instrument, count=100_001)).status_code == 422
 
 
 async def test_quantiles_and_ticks_of_a_run_that_is_not_complete_or_unknown(

@@ -1,3 +1,4 @@
+import PathCount from './PathCount'
 import { ArrowRight, Zap } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -11,7 +12,7 @@ import StatusPill from '../../components/status/StatusPill'
 import DataTable, { type Column } from '../../components/tables/DataTable'
 import { useCan } from '../../demo/useCan'
 import { classifyError } from '../../hooks/apiError'
-import { useQuantiles, useRun, useRuns, useScenarios, useStressRun } from '../../hooks/useSimulation'
+import { useQuantiles, useSamplePaths, useRun, useRuns, useScenarios, useStressRun } from '../../hooks/useSimulation'
 import { type Run, fanOf, isRunId } from '../../services/api/simulation'
 
 const MODEL_NAMES = { gbm: 'GBM', ou: 'Ornstein-Uhlenbeck', merton: 'Jump Diffusion' } as const
@@ -67,6 +68,8 @@ export default function SimulationResults() {
   const shown = quantiles?.instruments.find((i) => i.instrument_id === picked) ?? quantiles?.instruments[0]
   const fan = quantiles ? fanOf(quantiles, shown?.instrument_id) : null
   const otherFan = otherQuantiles ? fanOf(otherQuantiles, shown?.instrument_id) : null
+  const [count, setCount] = useState(0)
+  const sample = useSamplePaths(run?.status === 'completed' ? id : undefined, shown?.instrument_id, count, fan?.start)
   const short = (param ?? '').slice(0, 8)
 
   async function apply(code: string) {
@@ -141,9 +144,13 @@ export default function SimulationResults() {
               ) : undefined
             }
           >
-            {fan ? (
+            {fan ? (
+              <>
+              <PathCount value={count} max={run.n_paths} loading={sample.loading} onChange={setCount} />
+              {sample.error && <p role="alert" className="text-xs text-[var(--color-risk-severe)]">{sample.error.message}</p>}
               <MonteCarloFanChart
                 bands={fan.bands}
+                samples={sample.lines} sampleSteps={sample.steps} dates={fan.dates}
                 height={320}
                 {...(otherFan
                   ? {
@@ -152,6 +159,7 @@ export default function SimulationResults() {
                     }
                   : {})}
               />
+              </>
             ) : (
               <p className="text-sm text-[var(--color-text-muted)]">Loading the fan chart…</p>
             )}
