@@ -154,6 +154,8 @@ async def test_quantiles_are_the_stored_fan_per_step_and_instrument(run_world: R
     done = await complete(run_world, run_body(basket, n_paths=300, n_steps=15))
     body = (await get(run_world, f"{RUNS}/{done['id']}/quantiles")).json()
     assert body["run_id"] == done["id"] and body["n_steps"] == 15
+    after = date.fromisoformat(body["start_date"])
+    assert body["dates"] == [c.date().isoformat() for c in step_closes(after, 15)]
     assert [i["symbol"] for i in body["instruments"]] == done["symbols"]
     stored = await run_world.sql(
         "SELECT instrument_id, step, q01, q50, q99 FROM path_quantile WHERE run_id = :r",

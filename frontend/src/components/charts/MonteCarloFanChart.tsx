@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { generateMonteCarloPaths, pathPercentiles } from '../../services/mock/generators'
 import { seriesOutcomeColor } from '../../utils/outcomeColor'
 
@@ -11,6 +11,9 @@ export interface FanBands {
   p95: number[]
 }
 
+const day = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
 export default function MonteCarloFanChart({
   start = 214.32,
   drift = 0.084,
@@ -20,6 +23,7 @@ export default function MonteCarloFanChart({
   height = 300,
   bands,
   samples,
+  dates,
   compare,
   compareLabel = 'Stressed median',
 }: {
@@ -33,6 +37,8 @@ export default function MonteCarloFanChart({
   bands?: FanBands
   /** Real simulated paths to draw as thin lines over the bands, each starting at the start price. */
   samples?: number[][]
+  /** The calendar date of every step, step 0 first; without them the axis counts days. */
+  dates?: string[]
   /** A second median to draw over the fan (the stressed run beside the base). */
   compare?: number[]
   compareLabel?: string
@@ -85,11 +91,25 @@ export default function MonteCarloFanChart({
   }
 
   const gridLines = 5
+  const [hovered, setHovered] = useState<number | null>(null)
+  const axis = dates ? [0, 1, 2, 3, 4].map((i) => Math.round((i / 4) * stepsUsed)) : []
+  const read = hovered ?? stepsUsed
   const meanColor = useMemo(() => seriesOutcomeColor(mean.slice(0, revealSteps + 1)), [mean, revealSteps])
 
   return (
     <div className="w-full overflow-x-auto" data-testid="fan-chart">
-      <svg viewBox={`0 0 ${width} ${height + 30}`} className="w-full" style={{ minWidth: 560 }}>
+      <svg
+        viewBox={`0 0 ${width} ${height + 34}`}
+        className="w-full"
+        style={{ minWidth: 560 }}
+        onMouseMove={(event) => {
+          const box = event.currentTarget.getBoundingClientRect()
+          if (!dates || !box.width) return
+          const at = Math.round(((event.clientX - box.left) / box.width) * stepsUsed)
+          setHovered(Math.min(stepsUsed, Math.max(0, at)))
+        }}
+        onMouseLeave={() => setHovered(null)}
+      >
         {Array.from({ length: gridLines }).map((_, i) => {
           const v = minV + ((maxV - minV) / (gridLines - 1)) * i
           const yy = y(v)
@@ -126,11 +146,32 @@ export default function MonteCarloFanChart({
         )}
 
         <line x1={0} x2={width} y1={height} y2={height} stroke="var(--color-border)" />
-        <text x={0} y={height + 18} fontSize={9} fill="var(--color-text-muted)" className="mono">Day 0</text>
-        <text x={width - 40} y={height + 18} fontSize={9} fill="var(--color-text-muted)" className="mono">
-          Day {stepsUsed}
-        </text>
+        {dates ? (
+          axis.map((step, i) => (
+            <g key={step} textAnchor={i === 0 ? 'start' : i === axis.length - 1 ? 'end' : 'middle'} className="mono">
+              <text x={x(step)} y={height + 16} fontSize={9} fill="var(--color-text-secondary)">
+                {day(dates[step])}
+              </text>
+              <text x={x(step)} y={height + 28} fontSize={8} fill="var(--color-text-muted)">
+                Day {step}
+              </text>
+            </g>
+          ))
+        ) : (
+          <>
+            <text x={0} y={height + 18} fontSize={9} fill="var(--color-text-muted)" className="mono">Day 0</text>
+            <text x={width - 40} y={height + 18} fontSize={9} fill="var(--color-text-muted)" className="mono">
+              Day {stepsUsed}
+            </text>
+          </>
+        )}
+        {hovered !== null && <line x1={x(hovered)} x2={x(hovered)} y1={0} y2={height} stroke="var(--color-text-muted)" strokeDasharray="2 3" />}
       </svg>
+      {dates && (
+        <p className="mono mt-1 text-[11px] text-[var(--color-text-secondary)]" data-testid="fan-readout">
+          Day {read} · {day(dates[read])} · {bands ? 'median' : 'mean'} ${mean[read].toFixed(2)} · 90% between ${p5[read].toFixed(2)} and ${p95[read].toFixed(2)}
+        </p>
+      )}
       <div className="mt-2 flex flex-wrap gap-4 text-[11px] text-[var(--color-text-muted)]">
         <span className="flex items-center gap-1.5"><span className="h-0.5 w-3" style={{ background: meanColor }} /> {bands ? "Median path" : "Mean path"}</span>
         {compare && <span className="flex items-center gap-1.5"><span className="h-0.5 w-3 border-t-2 border-dashed border-[var(--color-risk-severe)]" /> {compareLabel}</span>}

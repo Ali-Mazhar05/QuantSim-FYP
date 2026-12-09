@@ -378,7 +378,7 @@ describe('Configure page', () => {
 })
 
 const level = { q05: '90', q25: '95', q50: '100', q75: '105', q95: '110' }
-const oneStock = { instruments: [{ instrument_id: 'one', symbol: 'AAPL', start_price: '100', steps: [level] }] }
+const oneStock = { start_date: '2020-12-31', dates: ['2021-01-04'], instruments: [{ instrument_id: 'one', symbol: 'AAPL', start_price: '100', steps: [level] }] }
 
 describe('Run page', () => {
   it('shows the progress of a running run and no chart yet', async () => {
@@ -423,6 +423,7 @@ describe('Run page', () => {
     renderAt(`/simulation/run/${BASE_RUN}`)
     expect(await screen.findByText('Simulated paths')).toBeInTheDocument()
     expect(screen.getAllByTestId('fan-sample')).toHaveLength(12)
+    expect(screen.getByTestId('fan-readout')).toHaveTextContent('Day 1 · 4 Jan 2021')
   })
 
   it('shows a failed run with its reason and a way back', async () => {

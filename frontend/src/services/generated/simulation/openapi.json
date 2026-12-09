@@ -636,6 +636,15 @@
       "QuantilesOut": {
         "description": "The price at each quantile of the run's paths, per step: the fan chart.",
         "properties": {
+          "dates": {
+            "description": "The NYSE session each step stands for, step 1 first",
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
           "instruments": {
             "items": {
               "$ref": "#/components/schemas/InstrumentQuantiles"
@@ -659,11 +668,19 @@
             "format": "uuid",
             "title": "Run Id",
             "type": "string"
+          },
+          "start_date": {
+            "description": "The last day of the data the run was fitted to: step 0",
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
           }
         },
         "required": [
           "run_id",
           "n_steps",
+          "start_date",
+          "dates",
           "levels",
           "instruments"
         ],
