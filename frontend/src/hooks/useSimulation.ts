@@ -66,12 +66,15 @@ export function useSamplePaths(runId: string | undefined, instrumentId: string |
     enabled: signedIn && Boolean(runId) && Boolean(instrumentId) && count > 0,
     staleTime: Infinity,
   })
-  const paths = count > 0 ? query.data?.paths : undefined
+  const data = count > 0 ? query.data : undefined
+  const paths = data?.paths
+  // the step of every point of a line, the start included
+  const steps = useMemo(() => (data ? [0, ...data.steps] : undefined), [data])
   const lines = useMemo(
     () => (paths && start !== undefined ? paths.map((path) => [start, ...path]) : undefined),
     [paths, start],
   )
-  return { lines, loading: query.isFetching, error: query.error ? classifyError(query.error) : null }
+  return { lines, steps, loading: query.isFetching, error: query.error ? classifyError(query.error) : null }
 }
 
 export function useCalibrations() {

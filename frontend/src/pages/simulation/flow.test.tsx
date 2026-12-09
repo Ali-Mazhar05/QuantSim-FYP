@@ -418,7 +418,7 @@ describe('Run page', () => {
       http.get(`${SIMULATION}/runs/${BASE_RUN}/quantiles`, () => HttpResponse.json(oneStock)),
       http.get(`${SIMULATION}/runs/${BASE_RUN}/paths`, ({ request }) => {
         const count = Number(new URL(request.url).searchParams.get('count'))
-        return HttpResponse.json({ run_id: BASE_RUN, instrument_id: 'one', paths: Array.from({ length: count }, () => [101]) })
+        return HttpResponse.json({ run_id: BASE_RUN, instrument_id: 'one', steps: [1], paths: Array.from({ length: count }, () => [101]) })
       }),
     )
     renderAt(`/simulation/run/${BASE_RUN}`)

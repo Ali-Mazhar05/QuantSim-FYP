@@ -125,7 +125,7 @@ export default function RunSimulation() {
               <>
               <PathCount value={count} max={run.n_paths} loading={sample.loading} onChange={setCount} />
               {sample.error && <p role="alert" className="text-xs text-[var(--color-risk-severe)]">{sample.error.message}</p>}
-              <MonteCarloFanChart bands={fan.bands} samples={sample.lines} dates={fan.dates} height={260} />
+              <MonteCarloFanChart bands={fan.bands} samples={sample.lines} sampleSteps={sample.steps} dates={fan.dates} height={260} />
               </>
             ) : (
               <p className="text-sm text-[var(--color-text-muted)]" data-testid="fan-waiting">

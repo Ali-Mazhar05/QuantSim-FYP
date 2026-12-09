@@ -924,7 +924,7 @@ export interface components {
             instrument_id: string;
             /**
              * Paths
-             * @description Paths 0 upwards: the price after each step
+             * @description Paths 0 upwards: the price at each of `steps`
              */
             paths: number[][];
             /**
@@ -932,6 +932,11 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
+            /**
+             * Steps
+             * @description The step of each price; a very large request skips steps, never paths
+             */
+            steps: number[];
         };
         /**
          * ScenarioCreate
